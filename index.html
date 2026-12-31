@@ -32,7 +32,7 @@
         <div><input type="range" id="speed" min="-3" max="0" step="0.05" value="0" list="speedTicks"><datalist id="speedTicks"><option value="-3"><option value="-2"><option value="-1"><option value="0"></datalist>
           <div class="ticks" aria-hidden="true"><span>1/1000</span><span>1/100</span><span>1/10</span><span>実速度</span></div></div></div>
       <div id="view3d"><canvas id="gl" aria-label="エンジンの3D表示"></canvas>
-        <div id="hud"><div id="tach"><b id="rpm">0</b><span>rpm</span></div><div id="hudT"></div><div id="hudSlow"></div></div><div id="strokes" aria-hidden="true"></div>
+        <div id="hud"><div id="tachDial" class="gauge"></div><div id="tach"><b id="rpm">0</b><span>rpm</span></div><div id="hudT"></div><div id="hudSlow"></div></div><div id="strokes" aria-hidden="true"></div>
         <div id="cams"><button type="button" data-cam="engine">エンジン</button><button type="button" data-cam="valve">動弁</button><button type="button" data-cam="cyl">燃焼室</button><button type="button" data-cam="intake">吸気・噴射</button><button type="button" data-cam="ex">エキマニ</button><button type="button" data-cam="all">排気系全体</button></div>
         <div id="gauges" role="group" aria-label="水温、油温、油圧、ブースト、A/F のメーター"></div>
         <div id="timeScale"><b></b><span></span><span></span></div>

@@ -17,7 +17,7 @@ EngineSim computes the gas flow, combustion and mechanics of a four-stroke engin
 
 - **Shows the inside of a running engine.** Intake, compression, combustion and exhaust are visible as moving gas, coloured by mixture and temperature.
 - **Slows time down**, from real time to 1/1000.
-- **Lets you change the parts.** Bore, stroke, compression ratio, cams, valves, springs, ports, throttles, air cleaner, exhaust manifold, catalyst, silencer, flywheel, piston rings, cooling and oil.
+- **Lets you change the parts.** Bore, stroke, compression ratio, cams, valves, springs, ports (including swirl and tumble), throttles, air cleaner, exhaust manifold, catalyst, silencer, flywheel, piston rings, cooling and oil.
 - **Covers many layouts.** Inline 1, 3, 4 and 6, V6 to V12, flat 4 and 6, H16, and 7- or 9-cylinder radial. SOHC, DOHC (including 5 valves), OHV and side valve.
 - **Covers many fuel and ignition systems.** Port injection, direct injection and carburettors. Points, CDI and direct ignition. Turbochargers with air or water intercoolers.
 - **Lets you change the air.** Air temperature (-20 to 45 °C), altitude (0 to 3,000 m), and ram air at up to 300 km/h. In cold air, part of the fuel stays liquid, and that is computed too.

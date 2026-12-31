@@ -17,7 +17,8 @@ function engineCoreFactory(opt) {
    * 1つの計算の間は変わらないので、エンジンごとの計算の初めに setAir で合わせる */
   let PA = P0, TA = T0, airAlt = 0; const airP = P => P0 * Math.pow(1 - 2.25577e-5 * (P.alt || 0), 5.25588), setAir = P => { if ((P.alt || 0) !== airAlt) { airAlt = P.alt || 0; PA = airP(P); } TA = 273.15 + (P.tamb ?? 25); return [PA, TA]; };
   /** ECU の吸気温センサーの補正: 冷えた空気は濃いので、その分だけ見積もりを増やす (マップは 25 ℃ のときの値) */
-  const iatK = P => { const d = bayHeat(AIRBOX[P.air][4], P.wind); return (T0 + d) / (273.15 + (P.tamb ?? 25) + d); };
+  /* 吸気温による噴射の補正。flow: 吸気圧の割合 × 回転 / 1000。空気が少ないほど、吸気管と弁の熱で温まってから入るので、外気の寒さが効かなくなる (指数は、-10 ℃ と 25 ℃ の定常の計算を比べて合わせた値) */
+  const iatK = (P, flow = 5) => { const d = bayHeat(AIRBOX[P.air][4], P.wind); return ((T0 + d) / (273.15 + (P.tamb ?? 25) + d)) ** (0.95 - 0.4 * Math.exp(-flow / 1.5)); };
   const RA = 287, RB = 289, RF = 78;         // 気体定数 空気/既燃/燃料蒸気
   const cold = opt && opt.constantCv;        // 検証用: 比熱一定の空気だけにして理論解と比べる
   const AA = cold ? 717.5 : 680, AB = 720, AF = 900; // cv = A + B*T
@@ -481,12 +482,12 @@ function engineCoreFactory(opt) {
     cat: 0, catV: 1.2,                                     // 触媒: 0 なし / 1 純正 400 セル / 2 スポーツ 200 セル、容積 L
     turbo: 0, turboD: 54, turbA: 6, boost: 0.6, icPos: 'front', icCool: 'air', icVol: 5, // ターボ: コンプレッサーの羽根の外径 mm、タービンのノズル面積 cm²、過給圧 kgf/cm²、インタークーラーの効率 %
     throttle: 100, autoSpark: true, spark: 20, octane: 95,
-    mode: 'fixed', rpm: 3000, load: 1, rpm100: 0, portK: 1,                     // fixed: 回転数を保持 (性能曲線用) / load: 走行負荷とつり合う / racing: 無負荷
+    mode: 'fixed', rpm: 3000, load: 1, rpm100: 0, portK: 1, vortex: 0,                     // fixed: 回転数を保持 (性能曲線用) / load: 走行負荷とつり合う / racing: 無負荷
     inertia: 0.16, fw: 'std', rings: 'std', ramV: 300, alt: 0, tamb: 25, idleRpm: 900, revLimit: 7500, // 回転部の慣性 kg·m² (フライホイールとクラッチを含む)、fw: その種類
     combustion: true, dx: 25,
   };
   const HOT = new Set(['rpm100', 'o2s', 'egt', 'maps', 'afs', 'mafMax', 'fuelMap', 'learn', 'gasket', 'ecu', 'scFuel', 'scIgn', 'facRev', 'facInj', 'facLam', 'facBoost', 'throttle', 'autoSpark', 'spark', 'octane', 'mode', 'rpm', 'load', 'inertia', 'fw', 'rings', 'ramV', 'alt', 'tamb', 'idleRpm', 'revLimit', 'combustion', 'lambda', 'injFlow', 'injStart',
-    'ivo', 'ivc', 'evo', 'evc', 'camAdv', 'camAdvE', 'vvt', 'vvtMax', 'vvtLow', 'ivLift', 'evLift', 'ivD', 'evD', 'camDrive', 'block', 'cool', 'wind', 'oil', 'oilC', 'latG', 'spring', 'springPre', 'valveMass', 'valveI', 'valveE', 'valveLen', 'valveHead', 'seat', 'portK', 'springType', 'turboD', 'turbA', 'boost', 'icPos', 'icCool', 'icVol', 'shutter', 'sync', 'vent', 'mj', 'sj', 'diStart', 'diP', 'ign']); // 計算を作り直さずに変えられる項目
+    'ivo', 'ivc', 'evo', 'evc', 'camAdv', 'camAdvE', 'vvt', 'vvtMax', 'vvtLow', 'ivLift', 'evLift', 'ivD', 'evD', 'camDrive', 'block', 'cool', 'wind', 'oil', 'oilC', 'latG', 'spring', 'springPre', 'valveMass', 'valveI', 'valveE', 'valveLen', 'valveHead', 'seat', 'portK', 'vortex', 'springType', 'turboD', 'turbA', 'boost', 'icPos', 'icCool', 'icVol', 'shutter', 'sync', 'vent', 'mj', 'sj', 'diStart', 'diP', 'ign']); // 計算を作り直さずに変えられる項目
   /** ECU が実際に作る混合気の λ。純正とサブコンは、開弁時間を純正インジェクターの流量で計算するので、流量を変えた分だけずれる。
       低回転の軽負荷では O2 センサーの補正が ±20 % まで直す (サブコンでずらした分も打ち消す)。全開では補正が働かない */
   function ecuLambda(P, rpm, map) {
@@ -520,7 +521,12 @@ function engineCoreFactory(opt) {
   /** O2 センサーの補正が働く割合 (低回転の軽負荷だけ) */
   const o2Loop = (rpm, map) => Math.min(1, Math.max(0, (0.85 - map / P0) / 0.1)) * Math.min(1, Math.max(0, (4200 - rpm) / 400));
   /** 上限で燃料を切ってから戻すまでの回転の幅 */
-  const revHyst = P => P.ecu === 'racing' ? 50 : 150;
+  /** 減速中にアイドルの空気弁を開けておく量 (ダッシュポット)。全部閉じると吸気圧が下がりすぎ、噴射を戻したときに混合気が乱れる。噴射を戻したら、すぐ普通のアイドル制御に戻す (開けたままだと回転が上がってしまう)。純正とサブコンだけ。開き 0.3 と回転の幅は目安 */
+  const dashpot = (P, rpm) => P.ecu === 'racing' || P.fuel === 'carb' ? 0 : 0.3 * Math.min(1, Math.max(0, (rpm - P.idleRpm - 100) / 700));
+  /* アイドルの空気の、その場の増減: 目標とのずれ (P) と、落ちていく速さ (D)。サージタンクを満たすまで遅れるので、落ち始めたら先に足す */
+  const IDLE = { P: 3e-4, D: 6e-4, retard: 12, floor: 0.5, start: 0.2, min: 0.1, down: 6e-5, up: 2e-4, back: 3, rich: 0.8 }; // アイドル制御の係数 (目安。市販車のプリセットが、始動・空ぶかしの後に止まらず揺れずに落ち着く値)
+  const idleP = (P, rpm, D) => { const e = P.idleRpm - rpm; return P.ecu === 'racing' ? e * 8e-4 : e * IDLE.P - D * IDLE.D; };
+  const revHyst = P => P.ecu === 'racing' ? 20 : 150, revSpark = P => P.fuel === 'carb' || P.ecu === 'racing'; // revSpark: 競技用 ECU は、回りすぎを点火で切る。次の爆発から効くので、行き過ぎが小さく、切れ方が細かい。噴射を切る純正は、吸い込んだ燃料が燃え切るまで遅れる
   /** 純正 ECU のブーストカット: 過給圧が純正の設定を 0.25 kgf/cm² 超えたら、下がるまで燃料を切る。b: 過給圧 Pa、was: いま切っているか */
   const boostCut = (P, b, was) => P.ecu === 'normal' && P.turbo > 0 && P.fuel !== 'carb' && P.facBoost > 0 && b / 98066.5 > P.facBoost + (was ? 0.1 : 0.25);
   /** ヘッドガスケット。lim: 押さえきれなくなる筒内圧 bar (目安)。std 純正 / metal 強化メタル (多層鋼板) / ring ワイヤーリング入り。冷却水が 110 ℃ を超えるとヘッドが歪み、1 ℃ につき 1 % 弱くなる */
@@ -546,6 +552,11 @@ function engineCoreFactory(opt) {
     const rows = Math.max(...A.row) + 1; return { N, off: A.fire.map(f => (720 - f) % 720), beta: A.beta, row: A.row, rows, deck, mir: A.beta.map((b, i) => A.radial || !b ? 1 : (b > 0 ? 1 : -1) * (deck[i] ? -1 : 1)), banks: A.banks || 1, radial: !!A.radial, ng, gs, grp, tank: A.row.map((r, i) => P.arr === 'H16' ? deck[i] : r >= rows / 2 ? 1 : 0) };
   }
   const TRACES = ['p', 'V', 'T', 'Tu', 'Tb', 'xb', 'pi', 'pe', 'mi', 'me', 'li', 'le', 'ci', 'ce', 'rf', 'q', 'inj', 'Q', 'tq'];
+  /** 筒内の渦。吸気弁が2本以上ならタンブル (縦の渦)、1本ならスワール (横の渦)。s: 渦の強さの設定。返り値 [慣性モーメント m² (質量 1 kg あたり), 弱まる速さ 1/s を求める関数] に使う値
+   *  タンブルは、乱れの粘性 (渦の長さを通路の幅の 7 % とする目安から 0.094 u' L) でかき混ぜられて弱まる。すき間が狭いほど速く崩れ、失った勢いは乱れになる。スワールは、上下の面と筒の壁の摩擦で弱まる */
+  const VORTEX = [0.07, 0.62], VORTEX_CD = 0.08; // 噴流の角運動量のうち渦になる割合 [スワール, タンブル] (設定 1 で、吸気弁が閉じたときの渦の速さがクランクの約 1 倍になる値)、設定 1 あたり減る弁の流量 (目安)
+  const vortexI = (tum, B, h) => tum ? (B * B + h * h) / 16 : B * B / 8;
+  const vortexDecay = (tum, w, B, h, up, Lt, nu) => tum ? 0.094 * up * Lt * PI * PI * (1 / (B * B) + 1 / (h * h)) : 0.1 * Math.pow(Math.max(w * B * B / 4 / nu, 1e3), -0.2) * w * (1 + 0.2 * B / h);
   const RHO_FUEL = 745, HFG = 350e3, FILM_X = 0.35, FILM_TAU = 0.10, WET_TAU = 3e-3; // WET_TAU: 液滴のまま筒内へ入ったガソリンが蒸発する時定数 s (目安)
   /** 空気に混ざったガソリンのうち、気体になれる割合。沸点 30〜180 ℃ の6成分の蒸気圧から求めた釣り合い (空燃比 13) を直線で近似した。寒いほど、圧力が高いほど、重い成分が液体のまま残る。圧力の分は、同じ割合になる1気圧での温度に直して扱う */
   const vapFrac = (T, p) => Math.min(1, Math.max(0.04, 0.31 + 0.0145 * (1 / (1 / T + Math.log(p / P0) / 3905) - 243)));
@@ -590,7 +601,7 @@ function engineCoreFactory(opt) {
       this.pin = e.pin[i]; this.pex = e.pex[i];
       this.bcU = newBC(); this.bcI = newBC(); this.bcE = newBC(); this.bcO = newBC(); this.bcF = newBC(); this.bcG = newBC();
       this.vi = newValve(); this.ve = newValve(); this.bent = [0, 0]; this.gk = 0; // gk: ガスケットの傷み (1 で抜ける)。bent: 曲がった弁が閉じきらずに残る隙間 m (吸気、排気)
-      this.K = 0; this.k = 1e-4; this.flame = null; this.knockI = 0; this.Tu = this.Tb = 350; this.xb = 0; this.rf = 0;
+      this.K = 0; this.k = 1e-4; this.J = this.vr = 0; /* 渦の角運動量 kg·m²/s と、外周の速さ m/s */ this.flame = null; this.knockI = 0; this.Tu = this.Tb = 350; this.xb = 0; this.rf = 0;
       this.ref = { p: PA, V: this.g.V, T: 350 }; this.pmaxPrev = 40e5; this.torque = 0;
       this.film = 0; this.liq = 0; this.wet = this.wetS = 0; /* 筒内に残る、まだ蒸発していない液滴 kg と、吸気に混ざる燃料のうち液滴の割合 */ this.sig = 0; this.injLeft = 0; this.injOn = false; this.airLast = 0; this.pplLast = PA; this.knockRet = 0;
       this.lastDeg = Math.floor(this.th); this.stats = null; this.last = null; this.trace = this.newTrace(); this.reset();
@@ -649,8 +660,11 @@ function engineCoreFactory(opt) {
       const prod = 0.18 * this.K * up / Lt + 0.02 * this.K * Math.sqrt(2 * this.K) / Lt;
       this.K = Math.max(0, this.K + dt * (Math.max(bcI.md, 0) / g.m * 0.5 * bcI.v * bcI.v * 0.09 - min / g.m * this.K - prod));
       this.k = Math.max(1e-4, this.k + dt * (prod - min / g.m * this.k - up * up * up / Lt));
-      // 熱伝達 (Woschni)
-      const Sp = e.S * e.w / PI, closed = li <= 0 && le <= 0; let vg = (closed ? 2.28 : 6.18) * Sp;
+      if (P.vortex > 0 || this.J > 0) { // 渦: 吸気の噴流が回し、出ていくガスが持ち去り、弱まった分は乱れになる
+        const tum = e.nvI > 1, I = g.m * vortexI(tum, B, h), out = Math.max(-bcI.md, 0) + Math.max(-bcE.md, 0); this.J = Math.max(0, this.J + dt * (Math.max(bcI.md, 0) * bcI.v * B / 2 * VORTEX[+tum] * P.vortex - out / g.m * this.J));
+        const w = this.J / I, x = Math.exp(-dt * vortexDecay(tum, w, B, h, up, Lt, viscosity(g.T) * g.V / g.m)); this.J *= x; this.k += 0.5 * w * w * I / g.m * (1 - x * x); this.vr = w * x * B / 2; }
+      // 熱伝達 (Woschni)。渦があると、その速さのぶん壁に熱が逃げやすい
+      const Sp = e.S * e.w / PI, closed = li <= 0 && le <= 0; let vg = (closed ? 2.28 : 6.18) * Sp + (closed ? 0.308 : 0.417) * this.vr;
       if (this.flame || (closed && this.th < 180)) vg += 3.24e-3 * e.Vd * this.ref.T / (this.ref.p * this.ref.V) * Math.max(g.p - this.ref.p * Math.pow(this.ref.V / g.V, 1.33), 0);
       const hw = 3.26 * Math.pow(B, -0.2) * Math.pow(g.p / 1e3, 0.8) * Math.pow(g.T, -0.55) * Math.pow(Math.max(vg, 0.5), 0.8), Al = PI * B * h;
       const H = e.heat, Qh = P.adiabatic ? 0 : hw * AH * (g.T - H.Th) * dt, Ql = P.adiabatic ? 0 : hw * Al * (g.T - H.Tl) * dt, Qw = Qh + Ql; e.Qh += Qh; e.Ql += Ql; g.U -= Qw; acc.Q += Qw; e.acc.Q += Qw;
@@ -658,7 +672,7 @@ function engineCoreFactory(opt) {
       // 点火と燃焼
       const thNew = this.th + wd * dt; let q = 0;
       this.inject(dt, thNew);
-      if (this.th < 660 && thNew >= 660) this.sparkNow = (IGN[P.ign].sc ? IGN[P.ign].sc * Math.sqrt(-2 * Math.log(1 - e.rnd())) * Math.cos(2 * PI * e.rnd()) : 0) + (P.autoSpark ? e.sparkMap() + ecuIgn(P) + (ecuTunes(P) ? e.tuneI : 0) - (mechanical(P) ? 0 : this.knockRet) - (e.P.mode !== 'fixed' && e.pedal < 1 ? Math.max(-8, Math.min(20, (e.w * 9.5493 - 900) / 25)) : 0) : P.spark); // 60 deg 前に点火時期を確定
+      if (this.th < 660 && thNew >= 660) this.sparkNow = (IGN[P.ign].sc ? IGN[P.ign].sc * Math.sqrt(-2 * Math.log(1 - e.rnd())) * Math.cos(2 * PI * e.rnd()) : 0) + (P.autoSpark ? e.sparkMap() + ecuIgn(P) + (ecuTunes(P) ? e.tuneI : 0) - (mechanical(P) ? 0 : this.knockRet) - (e.P.mode !== 'fixed' && e.pedal < 1 ? Math.max(-8, Math.min(IDLE.retard, (e.w * 9.5493 - P.idleRpm) / 15)) : 0) : P.spark); // 60 deg 前に点火時期を確定
       const thS = 720 - (this.sparkNow ?? P.spark) + e.tdc[this.i], a0 = this.th < 360 ? this.th + 720 : this.th;
       if (P.combustion && a0 < thS && a0 + wd * dt >= thS) { if (e.sparkCut) e.skipped(); else this.ignite(); }
       if (this.flame) q = this.burn(dt, h, up);
@@ -683,7 +697,7 @@ function engineCoreFactory(opt) {
       this.torque = (dW - PA * dV) / (e.w * dt) - 0.45 * e.rc * e.w * e.w * (Math.cos(a) + e.rc / e.lr * Math.cos(2 * a)) * arm; // ガスがピストンにした仕事を、その間に回った角度で割る。圧力と腕の長さを別々の時刻で掛けると、刻みが粗いほど軸の仕事が減ってしまう
       // 事象
       const ivc = Math.min(700, 540 + P.ivc - e.advI());
-      if (this.th < ivc && thNew >= ivc) { this.ref = { p: p2, V: g.V, T: g.T }; acc.xr = g.yb; acc.lam = g.yf > 1e-5 ? (1 - g.yb - g.yf) / (g.yf * AFR) : NaN; this.knockI = 0; }
+      if (this.th < ivc && thNew >= ivc) { this.ref = { p: p2, V: g.V, T: g.T }; acc.xr = g.yb; acc.vor = this.vr / (B / 2) / e.w; acc.lam = g.yf > 1e-5 ? (1 - g.yb - g.yf) / (g.yf * AFR) : NaN; this.knockI = 0; }
       const evo = 180 - P.evo - e.advE(); if (this.th < evo && thNew >= evo) this.flame = null;
       const t = this.trace, d1 = Math.floor(thNew);
       for (let d = this.lastDeg + 1; d <= d1; d++) {
@@ -696,7 +710,7 @@ function engineCoreFactory(opt) {
       this.th = thw;
     }
     ignite() {
-      const c = this.g, ya = 1 - c.yb - c.yf; this.acc.spark = this.sparkNow ?? this.e.P.spark; this.acc.up = Math.sqrt(2 * this.k / 3);
+      const c = this.g, ya = 1 - c.yb - c.yf; this.acc.spark = this.sparkNow ?? this.e.P.spark; this.acc.up = Math.sqrt(2 * this.k / 3); this.acc.vorS = this.J / (c.m * vortexI(this.e.nvI > 1, this.e.B, c.V / this.e.Ap)) / this.e.w * (this.e.nvI > 1 ? vortexI(true, this.e.B, c.V / this.e.Ap) / vortexI(true, this.e.B, this.ref.V / this.e.Ap) : 1);
       const e = this.e, E = sparkEnergy(e.P, e.w * 30 / PI, e.N); this.acc.sparkE = E;
       if (this.e.P.fuel === 'di') this.acc.lam = c.yf > 1e-5 ? ya / (c.yf * AFR) : NaN;
       if (c.yf < 1e-3 || ya < 0.02 || !sparkOK(e.P, E, ya / (c.yf * AFR), c.yb, c.p, e.rnd())) return;
@@ -798,7 +812,7 @@ function engineCoreFactory(opt) {
       const pipe = p => ({ L: p.L, p: Float32Array.from(p.p), T: Float32Array.from(p.T), u: Float32Array.from(p.u), yb: Float32Array.from(p.yb), yf: Float32Array.from(p.yf), Tw: Float32Array.from(p.Twi) }), vol = v => ({ p: v.p, T: v.T, u: 0, yb: v.yb, yf: v.yf }), c0 = this.cyl[0], valve = v => [v.x, v.v, v.cam, 1, ...v.u, ...v.w];
       return { pa: PA, w: this.w, thr: this.thr, th: (c0.th - c0.off + 1440) % 720, map: this.mapS, maf: this.mafS, isc: this.isc, iscI: this.iscI ?? 0.3, o2: this.o2, vvt: this.vvt, vvtE: this.vvtE, tb: this.tb && this.tb.state(), roll: this.roll, rollV: this.rollV, mThr: this.mThr || 0, mOut: this.mOut, pmax: this.cyl.reduce((a, c) => a + c.pmaxPrev, 0) / this.N,
         fun: this.fun.map(pipe), pin: this.pin.map(pipe), pex: this.pex.map(pipe), sec: this.sec.map(pipe), main: pipe(this.main), catT: this.main.cat ? this.main.cT.reduce((a, T, i) => a + T * this.main.cw[i], 0) / this.main.cw.reduce((a, b) => a + b, 0) : 0, pls: this.pls.map(vol), jun: this.jun.map(vol), col: vol(this.col), sil: this.sil.map(vol), src: vol(this.tb ? this.tb.bv : this.ab),
-        cyl: this.cyl.map(c => { const f = c.flame, yb = c.g.yb, xb = f ? c.xb : 0; return { ...vol(c.g), V: c.g.V, Tu: c.Tu, Tb: c.Tb, xb, xe: f ? f.xe : 0, xr: f ? f.xr : yb, phi: f ? f.phi : c.g.yf * AFR / Math.max(1 - yb - c.g.yf, 1e-6), on: !!f && !f.dead, rf: c.rf, K: c.K, k: c.k, kI: c.knockI, ref: c.ref, lam: c.acc.lam, spark: c.sparkNow ?? 15, ret: c.knockRet, inj: c.injLeft, air: c.airLast, fuel: c.stats ? c.stats.mfuel : 0, m: this.itb ? c.bcF.md : 0, vi: valve(c.vi), ve: valve(c.ve) }; }) };
+        cyl: this.cyl.map(c => { const f = c.flame, yb = c.g.yb, xb = f ? c.xb : 0; return { ...vol(c.g), V: c.g.V, Tu: c.Tu, Tb: c.Tb, xb, xe: f ? f.xe : 0, xr: f ? f.xr : yb, phi: f ? f.phi : c.g.yf * AFR / Math.max(1 - yb - c.g.yf, 1e-6), on: !!f && !f.dead, rf: c.rf, K: c.K, k: c.k, J: c.J, vr: c.vr, kI: c.knockI, ref: c.ref, lam: c.acc.lam, spark: c.sparkNow ?? 15, ret: c.knockRet, inj: c.injLeft, air: c.airLast, fuel: c.stats ? c.stats.mfuel : 0, m: this.itb ? c.bcF.md : 0, vi: valve(c.vi), ve: valve(c.ve) }; }) };
     }
     pistonX(th) { const a = th * PI / 180, s = this.rc * Math.sin(a); return this.rc * (1 - Math.cos(a)) + this.lr - Math.sqrt(this.lr * this.lr - s * s); }
     /** 星形: 副コンロッドは主コンロッドの大端の穴につながるので、気筒ごとにピストンの動きが少し違う。上死点からの下がり [m] を 1°ごとに (上死点の高さは全気筒でそろえる) */
@@ -824,7 +838,7 @@ function engineCoreFactory(opt) {
     /** 油圧で動くので遅れる */
     moveVvt(rpm, map, dt, tau, cmd) { const t = cmd ?? this.vvtTarget(rpm, map), k = 1 - Math.exp(-dt / tau); this.vvt += (t - this.vvt) * k; this.vvtE += ((this.P.vvt === 2 ? 0.4 * t : 0) - this.vvtE) * k; }
     /** バルブ全部の流路の広さ m² (k: 0 吸気、1 排気) */
-    valveArea(k, L, grains) { const A = this.P.portK * (k ? this.nv : this.nvI) * this.cyl[0].valveCdA(L, (k ? this.P.evD : this.P.ivD) / 1e3), s = this.sv; if (!s || !A) return A;
+    valveArea(k, L, grains) { const A = this.P.portK * (k ? 1 : 1 - VORTEX_CD * this.P.vortex) * (k ? this.nv : this.nvI) * this.cyl[0].valveCdA(L, (k ? this.P.evD : this.P.ivD) / 1e3), s = this.sv; if (!s || !A) return A;
       const a = 0.85 * A, b = 0.8 * s.H * Math.min(2 * s.yw, 0.95 * this.P.bore) * 1e-6; return grains ? a : 1 / Math.sqrt(1 / (a * a) + 1 / (b * b)); } // サイドバルブ: 壁が近くて流れにくく、バルブ室からシリンダーへの通り道も狭い (粒の計算では通り道は形そのものが絞る)
     /** カムが決めるリフト [m] (吸気, 排気) */
     /** ピストンの頂面の逃げの深さ m [吸気, 排気]。ふつうに回っているとき、弁とピストンがいちばん近づいても吸気 2.0 mm、排気 2.5 mm 空くように彫ってあるとする (エンジンを組むときの一般的な下限) */
@@ -859,7 +873,7 @@ function engineCoreFactory(opt) {
     throttleArea(i = 0, thr = this.thr, isc = this.isc) { const a = this.throttleOnly(i, thr, isc); return this.P.fuel === 'carb' ? 1 / Math.sqrt(1 / (a * a) + 0.25 / (PI / 4 * (this.P.vent / 1e3) ** 2) ** 2) : a; } // ベンチュリーは絞った後に広がるので、圧力の約3/4 が戻る
     throttleOnly(i, thr, isc) {
       const P = this.P, D = P.thrD / 1e3, A = PI / 4 * D * D, x = Math.min(1, Math.max(0, (thr + ((this.itb || this.nP > 1) && P.sync ? SYNC[P.sync] * SYNC_AT[i] : 0)) / 100)), idle = P.mode !== 'fixed' ? 0.05 * isc : 0;
-      const by = this.itb ? 0.8 * PI / 4 * 0.0036 * idle * this.Vd * this.N / 0.002 / this.N * 1.6 : 0.8 * A * idle; // アイドル用の空気の通り道。気筒別では各気筒に分ける
+      const by = this.itb ? 0.8 * PI / 4 * 0.0036 * idle * this.Vd * this.N / 0.002 / this.N * 1.6 : 0.8 * 1.28 * this.Vd * this.N / this.nP * idle; // アイドル用の空気の通り道 (全開で排気量 1 L あたり 64 mm²、目安)。スロットルの太さではなく、排気量に合わせる。気筒別では各気筒に分ける
       if (P.shutter === 'slide') { const a = Math.acos(1 - 2 * x), seg = (a - Math.sin(a) * Math.cos(a)) / PI; return A * (0.65 + 0.33 * x) * (seg + 0.0012) + by; }
       const t0 = 6 * PI / 180, t = t0 + (PI / 2 - t0) * x; return 0.8 * A * (1 - Math.cos(t) / Math.cos(t0) + 0.001) + by;
     }
@@ -868,12 +882,18 @@ function engineCoreFactory(opt) {
     /** セルモーター: 回るほど力が落ち、約 300 rpm で 0 になる。排気量に合わせた大きさ */
     starterTorque(w) { return Math.max(0, 1 - w / 32) * 1e5 * this.Vd * this.N; }
     sparkMap() { if (mechanical(this.P)) { const x = this.w * 30 / PI; return governor(x, this.mp / P0); } if (this.P.mode !== 'fixed' && this.w < 52) return 8; /* セルで回す間は遅い火にする。早いと、燃えた圧力が上死点の前にピストンを押し戻す */ if (this.P.maps) return mapAt(this.P.maps.ign, this.w * 30 / PI, this.mapS / P0); return mapLerp(SPARK_MAP, this.w * 30 / PI) + 22 * Math.max(0, 0.9 - this.mp / P0) - 13 * Math.max(0, this.mp / P0 - 1.05); }
+    /** スロットル開度と回転から見込む吸気圧 [Pa]: 隙間を通れる流量 (等エントロピーのノズル) と、気筒が吸う量がつり合う圧力。気筒別スロットルは圧力の脈動が大きく、センサーの値をならすと高回転で2サイクルほど遅れるので、競技用の ECU は開度から燃料を決める (α-N)。1.5: 吸うのはサイクルの一部だけなので、その間の流量は平均より多い (定常の計算と ±6 kPa で合う、目安) */
+    thrMap() {
+      const rpm = this.w * 30 / PI, A = this.throttleOnly(0, this.thr, 0), q = 1.5 * this.Vd * rpm / 120, k = Math.sqrt(7 * RA * TA); let lo = 0.05, hi = 1;
+      for (let i = 0; i < 8; i++) { const x = (lo + hi) / 2, r = Math.max(x, 0.5283); if (A * k * Math.sqrt(r ** (2 / 1.4) - r ** (2.4 / 1.4)) > mapAt(this.P.maps.ve, rpm, x * PA / P0) * x * q) lo = x; else hi = x; } return lo * PA;
+    }
     /** 1気筒の1回分の噴射量 [kg]。開弁時間 = マップの空気量 ÷ (狙いの λ × 理論空燃比) ÷ ECU が知っているインジェクターの流量。実際に出る量は本物の流量で決まる */
     ecuFuel(c) {
-      const P = this.P, rpm = this.w * 30 / PI, map = this.tip ? Math.max(this.mapS, this.mp) : this.mapS, /* 踏み込んだ直後は、ならした値を待たずに今の吸気圧を使う */ l = map / P0, start = P.mode !== 'fixed' && rpm < 500, maf = usesMaf(P) && rpm > 500, 
-        sd = (start ? 0.75 : mapAt(P.maps.ve, rpm, l)) * map * this.Vd / (RA * T0) * iatK(P), air = maf ? Math.min(this.tip ? 1.1 * sd : Infinity, this.mafS * 120 / (rpm * this.N) * (P.maps.fac ? mapAt(P.maps.ve, rpm, l) / mapAt(P.maps.fac, rpm, l) : 1)) /* 踏み込んだ直後は、タンクを満たす空気まで測ってしまうので上限を付ける */ : sd; /* sd: 吸気圧とマップから見積もった空気。start: セルで回している間は、マップではなく始動用の決まった量 (目安) を噴く */ // エアフロのときの燃料マップは、純正のマップとの比だけ噴射を増減する
+      const P = this.P, rpm = this.w * 30 / PI, map = this.tip ? Math.max(this.mapS, this.mp, this.itb && !P.turbo ? this.thrMap() : 0) : this.mapS, /* 踏み込んだ直後は、ならした値を待たずに今の吸気圧を使う。気筒別スロットルは、開度から見込んだ吸気圧も使う */ l = map / P0, start = P.mode !== 'fixed' && rpm < 500, maf = usesMaf(P) && rpm > 500, 
+        sd = (start ? 0.75 : mapAt(P.maps.ve, rpm, l)) * map * this.Vd / (RA * T0) * iatK(P, l * rpm / 1000), air = maf ? Math.min(this.tip ? 1.1 * sd : Infinity, this.mafS * 120 / (rpm * this.N) * (P.maps.fac ? mapAt(P.maps.ve, rpm, l) / mapAt(P.maps.fac, rpm, l) : 1)) /* 踏み込んだ直後は、タンクを満たす空気まで測ってしまうので上限を付ける */ : sd; /* sd: 吸気圧とマップから見積もった空気。start: セルで回している間は、マップではなく始動用の決まった量 (目安) を噴く */ // エアフロのときの燃料マップは、純正のマップとの比だけ噴射を増減する
       let m = air / (mapAt(P.maps.lam, rpm, l) * AFR);
       if (c) c.need = m; if (c && P.mode !== 'fixed') { const f = 1 - Math.exp(-120 / rpm / FILM_TAU * FINISH[P.ipF].ev); m = Math.min(2 * m, Math.max(0, (m - c.film * f) / (1 - FILM_X * (1 - f)))); } // 加速の増量: 噴いた燃料の一部は吸気管の壁に付き、膜から少しずつ蒸発して届く。筒内に届く量が狙いどおりになるように、その出入りを見込んで噴く (X-τ モデル)。落ち着けば増減は 0
+      if (c && this.backN > 0) { this.backN--; m *= 1 + IDLE.rich * Math.max(0, 1 - l); } /* 燃料カットから戻るときの増量: 燃えたガスが残っていない分、同じ吸気圧でも空気が多く入る。負荷が低いほど効く (量は目安) */
       return m * (P.ecu !== 'racing' && P.facInj ? P.injFlow / P.facInj : 1) * (P.ecu === 'sub' ? 1 + P.scFuel / 100 : 1) * (1 + (this.o2 - 1) * o2Loop(rpm, this.mapS));
     }
     /** 排気のセンサー。前の O2 センサーは集合部のすぐ後ろ、後ろの O2 センサーは触媒の後 (なければフロントパイプの終わり)、排気温センサーは集合部。dt: 前に呼んでからの時間 */
@@ -889,10 +909,10 @@ function engineCoreFactory(opt) {
     /** ジルコニア式の補正が、まだ λ = 1 を探している途中か */
     get o2Seek() { const P = this.P, r = this.w * 30 / PI; return !!P.maps && P.ecu !== 'racing' && this.o2On && !this.fuelCut && P.combustion && !(Math.abs(this.sens.lam - 1) < 0.01 || (this.o2 <= 0.8 && this.sens.lam < 1) || (this.o2 >= 1.2 && this.sens.lam > 1)) && o2Loop(r, this.mapS) > 0.5 && mapAt(P.maps.lam, r, this.mapS / P0) > 0.94; }
     /** レーシングの学習が、まだ狙いの λ に着いていないか */
-    get learning() { const P = this.P; return P.ecu === 'racing' && !!P.learn && !!P.maps && this.o2On && P.combustion && !this.fuelCut && !(Math.abs(this.sens.lam / mapAt(P.maps.lam, this.w * 30 / PI, this.mapS / P0) - 1) < 0.015); }
+    get learning() { const P = this.P; return P.ecu === 'racing' && !!P.learn && !!P.maps && this.o2On && P.combustion && !this.fuelCut && !this.sparkCut && !(Math.abs(this.sens.lam / mapAt(P.maps.lam, this.w * 30 / PI, this.mapS / P0) - 1) < 0.015); }
     /** O2 センサーの補正と、レーシングのマップの自動学習。1気筒の1サイクルごとに、排気の λ と燃焼位置を見て直す */
     ecuLearn(a, ret) {
-      const P = this.P, M = P.maps, rpm = this.w * 30 / PI, l = this.mapS / P0; if (!M || P.fuel === 'carb' || this.fuelCut || this.syn < 900 || !this.key || !(a.lam > 0.3 && a.lam < 2.5)) return;
+      const P = this.P, M = P.maps, rpm = this.w * 30 / PI, l = this.mapS / P0; if (!M || P.fuel === 'carb' || this.fuelCut || this.sparkCut || this.syn < 900 || !this.key || !(a.lam > 0.3 && a.lam < 2.5)) return;
       if (!this.o2On) return; const lt = mapAt(M.lam, rpm, l), wide = P.ecu === 'racing', e = this.sens.lam / lt - 1; // レーシングは広帯域式で、λ の値が分かる
       if (o2Loop(rpm, this.mapS) > 0.5) { const p = k => Math.min(1.2, Math.max(0.8, this.o2 * (1 + k / this.N))); if (wide) this.o2 = p(0.1 * e); else if (lt > 0.94) this.o2 = P.mode === 'fixed' ? (this.time > 0.25 ? p(Math.min(0.4, 480 / rpm) * (this.sens.lam - 1)) : this.o2) : o2Step(this.o2, this.sens.lam, this.sens, 120, this.N); } // 回転を保つ計算 (性能曲線) では、行き来を平均した落ち着き先を直接求める
       this.o2a += (this.o2 - this.o2a) * 0.2 / this.N;
@@ -911,7 +931,7 @@ function engineCoreFactory(opt) {
       this.hF = s > 0 ? 0.3 * f / s : 1000; /* 0.3: 高い音は吸気管と箱を通る間に先に弱まり、外では低めに聞こえる (目安) */ this.hA = Math.sqrt(s) / 4.9e4 * Math.sqrt(LEAK[P.air]); // 1 = 直径 55 mm を 100 m/s で通るときの強さ
     }
     /** 噴射か点火を実際に飛ばしたとき。その回と、影響が残る次の3回は出力を測らない。上限の近くでも、燃料が出て燃えている回は測る */
-    skipped() { this.offN = 4; if (this.revCut || this.sparkCut) this.cutN = 4; }
+    skipped() { if (this.fuelCut) this.backN = IDLE.back * this.N; this.offN = 4; if (this.revCut || this.sparkCut) this.cutN = 4; }
     step() {
       setAir(this.P);
       const P = this.P, acc = this.acc; let dt = 1; for (const p of this.pipes) dt = Math.min(dt, 0.8 * p.dx / p.smax);
@@ -919,9 +939,9 @@ function engineCoreFactory(opt) {
       const rpm = this.w * 30 / PI;
       if (P.mode !== 'fixed') { if (P.mode === 'load') this.pedal = P.throttle; // アクセル、アイドル制御、燃料カット
         this.thr += (this.pedal - this.thr) * Math.min(1, dt / 0.04); this.thrS = this.thrS === undefined ? this.thr : this.thrS + (this.thr - this.thrS) * Math.min(1, dt / 0.15); this.tip = this.thr > this.thrS + 1; // thrS: 踏み込んだ直後かを見分けるための、遅れて付いてくる開度
-        if (this.pedal < 1) { this.iscI = Math.min(1, Math.max(0, (this.iscI ?? 0.3) + (P.idleRpm - rpm) * (rpm < P.idleRpm + 700 ? 2.5e-4 : 0) * dt)); this.isc = Math.min(1, Math.max(0, this.iscI + (P.idleRpm - rpm) * 8e-4)); } else if (P.mode === 'load') this.isc = Math.min(1, Math.max(0, (this.iscI ?? 0.3) + (P.idleRpm - rpm) * 8e-4));
-        this.revCut = rpm > (this.fuelCut || this.sparkCut ? P.revLimit - revHyst(P) : P.revLimit); this.fuelCut = this.revCut || (this.bcut = !!this.tb && boostCut(P, this.tb.bv.p - PA, this.bcut)) || (this.pedal < 1 && this.thr < 3 && rpm > P.idleRpm + (this.fuelCut ? 600 : 1300));
-        this.sparkCut = P.fuel === 'carb' && rpm > (this.sparkCut ? P.revLimit - 150 : P.revLimit); if (P.fuel === 'carb') this.fuelCut = false; if (this.syn < 900) { this.syn += this.w * dt * 180 / PI; if (P.fuel !== 'carb') this.fuelCut = true; } /* 噴射式の始動: クランクが2回転半して気筒を見分けるまで噴かない */ if (!this.key) this.fuelCut = this.sparkCut = true; // キャブは燃料を止められないので、回りすぎは点火を止めて抑える
+        this.offT = this.pedal < 1 ? (this.offT || 0) + dt : 0; if (this.pedal < 1) { this.rS = (this.rS ?? rpm) + (rpm - (this.rS ?? rpm)) * Math.min(1, dt / 0.1); this.rL = (this.rL ?? rpm) + (rpm - (this.rL ?? rpm)) * Math.min(1, dt / 0.4); if (P.ecu !== 'racing' && this.starter <= 0 && this.iscI > IDLE.start) this.iscI += (IDLE.start - this.iscI) * Math.min(1, dt / 0.4); const drop = this.rS < this.rL - 30; /* 回転がもう 1 秒に 100 rpm より速く落ちている */ this.iscI = Math.min(1, Math.max(P.ecu === 'racing' ? 0 : IDLE.min, (this.iscI ?? 0.3) + (P.idleRpm - rpm) * (P.ecu === 'racing' ? (rpm < P.idleRpm + 700 ? 2.5e-4 : 0) : rpm < P.idleRpm ? IDLE.up : this.fuelCut || drop || this.offT < 1.5 ? 0 : IDLE.down) * dt)); this.isc = Math.min(1, Math.max(this.fuelCut && !this.revCut && this.syn >= 900 ? dashpot(P, rpm) : P.ecu === 'racing' ? 0 : IDLE.floor * this.iscI * rpm / P.idleRpm /* 1サイクルに吸う空気の下限。絞りすぎると残留ガスが増えて失火する */, this.iscI + idleP(P, rpm, this.rS - this.rL))); } else if (P.mode === 'load') this.isc = Math.min(1, Math.max(0, (this.iscI ?? 0.3) + (P.idleRpm - rpm) * (P.ecu === 'racing' ? 8e-4 : IDLE.P)));
+        this.revCut = rpm > (this.fuelCut || this.sparkCut ? P.revLimit - revHyst(P) : P.revLimit); this.fuelCut = (this.revCut && !revSpark(P)) || (this.bcut = !!this.tb && boostCut(P, this.tb.bv.p - PA, this.bcut)) || (this.pedal < 1 && this.thr < 3 && rpm > P.idleRpm + (this.fuelCut ? 600 : 1300));
+        this.sparkCut = this.revCut && revSpark(P); if (P.fuel === 'carb') this.fuelCut = false; if (this.syn < 900) { this.syn += this.w * dt * 180 / PI; if (P.fuel !== 'carb') this.fuelCut = true; } /* 噴射式の始動: クランクが2回転半して気筒を見分けるまで噴かない */ if (!this.key) this.fuelCut = this.sparkCut = true; // キャブは燃料を止められないので、回りすぎは点火を止めて抑える
       } else { this.thr = P.throttle; this.fuelCut = this.sparkCut = this.revCut = false; this.cutN = this.offN = 0; }
       // 全ての管端流束を現在の状態で求める
       if (this.itb) { let p = 0; for (const x of this.pin) p += x.p[0]; this.mp += (p / this.N - this.mp) * Math.min(1, dt / 0.03); } else this.mp = this.nP > 1 ? 0.5 * (this.pls[0].p + this.pls[1].p) : this.pl.p;
@@ -974,8 +994,13 @@ function engineCoreFactory(opt) {
         const w0 = this.w, Tl = roadLoad(P, this.Vd * this.N, w0); T = Tb - Tl; let Ts = 0; if (this.starter > 0) { this.starter -= dt; T += Ts = this.starterTorque(this.w); this.fired = this.w > Math.max(65, 0.7 * P.idleRpm * PI / 30) ? (this.fired || 0) + dt : 0; if (this.fired > 0.3) this.starter = 0; /* 1発かかっただけでは切らない。回り続けてから離す (回っている間は、空回りのクラッチで力は伝わらない) */ }
         if (!(this.fill && this.wait > 0)) this.w += T / P.inertia * dt; shake(this, this.w, Tl, dt, P.inertia, this.Vd * this.N); if (this.w < 6) { this.w = 6; this.stalled = this.starter <= 0; } else if (this.w > 40) this.stalled = false; if (this.w > 1400) this.w = 1400; acc.dyno += Tb * 0.5 * (w0 + this.w) * dt; acc.ang += w0 * dt; // クランク軸の仕事 = 軸のトルク × 回った角度。止まったら stalled。逆回転は扱わない
       } else { acc.dyno += Tb * this.w * dt; acc.ang += this.w * dt; this.w = P.rpm * PI / 30; this.stalled = false; } // 回転を一定に保つダイナモが、止めるのに要るトルク
+      if (P.mode !== 'fixed') { this.cW = (this.cW || 0) + Tb * this.w * dt; const g = 720 / this.N; if (Math.floor((th0 + 180) / g) !== Math.floor((th + 180) / g)) this.beat(); }
       if (th0 < 540 && th >= 540) this.endCycle();
       return dt;
+    }
+    /** 1気筒の爆発ごとに、直前のクランク2回転 (全気筒が1回ずつ燃える間) の軸の仕事から出力を出し、続く全気筒分の平均の一番高いところを this.hi = [W, rpm] に残す。空ぶかしは十数サイクルで吹け切るので、1サイクルに1回の測定では頂点を逃す */
+    beat() {
+      const b = this.beats || (this.beats = []), N = this.N; b.push([this.cW, this.time]); if (b.length > N + 1) b.shift(); if (b.length <= N) return; const t = this.time - b[0][1]; const q = this.rolls || (this.rolls = []); q.push([(this.cW - b[0][0]) / t, 120 / t]); if (q.length > N) q.shift(); if (q.length < N || this.starter > 0 || !this.key || this.syn < 900) return; const m = k => q.reduce((s, x) => s + x[k], 0) / N, w = m(0); if (!(this.hi && this.hi[0] >= w)) this.hi = [w, m(1)];
     }
     endCycle() {
       const C = this.cyl.map(c => c.stats), a = this.acc; this.cycle++; this.walls(a.t);
@@ -1010,14 +1035,15 @@ function engineCoreFactory(opt) {
 
   /** マップ作り (現車合わせ): 1つの回転で、スロットル (ターボは過給圧も) を変えながら、狙いの λ を正しく保って回し、吸った割合と、tune なら最適な点火時期を測る */
   function calibrate(P, rpm, tune) {
-    const pts = []; for (const [th, b] of [[3, 0], [7, 0], [14, 0], [30, 0], [100, 0], ...(P.turbo ? [[100, 0.5], [100, 1]] : [])]) {
+    const pts = []; for (const [th, b] of [...(rpm <= (P.thrType === 'itb' ? 3000 : 2000) ? [[0, 0], [1, 0], ...(P.thrType === 'itb' ? [[2, 0]] : [])] : []) /* アイドルの低い吸気圧まで実測する */, [3, 0], [7, 0], [14, 0], [30, 0], [100, 0], ...(P.turbo ? [[100, 0.5], [100, 1]] : [])]) {
       const e = new Engine({ ...P, maps: null, ecu: 'racing', autoSpark: true, mode: 'fixed', rpm, throttle: th, dx: Math.max(50, P.dx), ...(P.turbo ? { boost: P.boost * b } : {}) }), s = e.runSteady(P.turbo ? 24 : 16, 0.006), l = e.mapS / P0; let d = 0, r = 0; for (const c of e.cyl) r += c.knockRet / e.N;
-      if (s) pts.push({ l: s.map / P0, ve: s.ve * P0 / s.map / iatK(P), ign: Math.min(60, Math.max(-10, e.sparkMap() + e.tuneI - r)) }); }
+      if (s) pts.push({ l: s.map / P0, ve: s.ve * P0 / s.map / iatK(P, s.map / P0 * rpm / 1000), ign: Math.min(60, Math.max(-10, e.sparkMap() + e.tuneI - r)) }); }
     pts.sort((a, b) => a.l - b.l); const at = (l, k) => { let i = 0; while (i < pts.length - 2 && pts[i + 1].l < l) i++; const a = pts[i], b = pts[i + 1]; return a[k] + (b[k] - a[k]) * Math.min(1, Math.max(0, (l - a.l) / Math.max(1e-6, b.l - a.l))); };
+    const itbMid = v => { if (rpm <= 3000 && P.thrType === 'itb' && !P.turbo) v[2] = Math.min(v[3], Math.max(v[2], 2 * at(0.5 * (MAP_L[2] + MAP_L[3]), 've') - v[3])); return v; }; // 気筒別スロットルのアイドルは負荷 0.6 と 0.8 の間を使い、吸う割合が曲がって変わる。間の値が合うように下のマスを決める
     // 全開の吸気圧は大気圧より少し低く、マスとマスの間に来る。気筒別スロットルでは、その手前のマスとの間で吸う割合が大きく変わるので、内挿したときに全開の測定値が出るように、上のマスを決める
-    const ve = MAP_L.map(l => at(l, 've')), top = pts[pts.length - 1], j = MAP_L.findIndex(l => l > top.l) - 1; if (j >= 0 && !P.turbo) { const f = (top.l - MAP_L[j]) / (MAP_L[j + 1] - MAP_L[j]); if (f > 0.25) ve.fill(Math.min(2, Math.max(0.1, ve[j] + (top.ve - ve[j]) / f)), j + 1); }
+    const ve = itbMid(MAP_L.map(l => at(l, 've'))), top = pts[pts.length - 1], j = MAP_L.findIndex(l => l > top.l) - 1; if (j >= 0 && !P.turbo) { const f = (top.l - MAP_L[j]) / (MAP_L[j + 1] - MAP_L[j]); if (f > 0.25) ve.fill(Math.min(2, Math.max(0.1, ve[j] + (top.ve - ve[j]) / f)), j + 1); }
     return { ve, ign: tune ? MAP_L.map(l => at(l, 'ign')) : null };
   }
-  return { setAir, airP, iatK, Engine, intercooler, icEta, roadK, roadLoad, clutch, exLam, o2Volt, o2Step, O2_HOT, O2_TAU, catGeom, catConv, catH, silH, CAT_Q, viscosity, EXBEND, skinH, skinQ, bayHeat, finM, vvtMap, MAP_R, MAP_L, MAP_N, mapCells, mapAt, ignMap, lamMap, fuelStage, usesMaf, o2Loop, calibrate, GASKET, GK_AREA, gasketLim, ecuLambda, ecuTunes, ecuIgn, revHyst, boostCut, BLOCK, Heat, oilPress, extraFriction, frictionK, shake, blockKg, FSP, CAMDRIVE, VALVE_HEAD, SEAT, ARR, svGeom, svMaxCR, UNEVEN, KNUCKLE, arrange, roughF, bendK, FINISH, valveTrain, newValve, valveStep, springMass, VN, IGN, sparkEnergy, sparkOK, AIRBOX, vapFrac, ramP, carbFuel, carbMain, Turbo, Pipe, Volume, boundary, joint, newBC, orificeFlux, flameGeometry, laminarSpeed, mixR, mixA, mixB, T0, tempFromE, DEFAULTS, HOT, P0, T0, LHV, AFR };
+  return { setAir, airP, iatK, Engine, intercooler, icEta, roadK, roadLoad, clutch, exLam, o2Volt, o2Step, O2_HOT, O2_TAU, catGeom, catConv, catH, silH, CAT_Q, viscosity, EXBEND, skinH, skinQ, bayHeat, finM, vvtMap, MAP_R, MAP_L, MAP_N, mapCells, mapAt, ignMap, lamMap, fuelStage, usesMaf, o2Loop, calibrate, GASKET, GK_AREA, gasketLim, ecuLambda, ecuTunes, ecuIgn, dashpot, revHyst, revSpark, boostCut, BLOCK, Heat, oilPress, extraFriction, frictionK, shake, blockKg, FSP, CAMDRIVE, VALVE_HEAD, SEAT, ARR, svGeom, svMaxCR, UNEVEN, KNUCKLE, arrange, roughF, bendK, FINISH, valveTrain, newValve, valveStep, springMass, VN, IGN, sparkEnergy, sparkOK, AIRBOX, vapFrac, ramP, carbFuel, carbMain, Turbo, Pipe, Volume, boundary, joint, newBC, orificeFlux, flameGeometry, laminarSpeed, mixR, mixA, mixB, T0, tempFromE, DEFAULTS, HOT, P0, T0, LHV, AFR };
 }
 if (typeof module !== 'undefined') { module.exports = engineCoreFactory(); module.exports.factory = engineCoreFactory; }

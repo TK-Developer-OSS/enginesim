@@ -78,9 +78,9 @@ class GrainDrive {
   /** GPU の ECU に渡すセンサーの値と設定。並びは gas.js の e0〜tdc。角度と回転は GPU のクランクから直接読む */
   ecuInputs(o, dt, dth, rpm, ped, Sp, film) {
     const g = this.geo, P = g.P, C = this.core, N = g.N, u = this.eu || (this.eu = new Float32Array(60)), carb = P.fuel === 'carb', di = P.fuel === 'di', mech = P.ign.startsWith('points'), f = (x) => x ? 1 : 0, cm = C.carbMain(P);
-    u.set([0, 0, f(P.combustion), f(this.key), 0, 0, di ? P.diStart : P.injStart, P.injFlow / 60e6 * 745 * (di ? 0.45 * Math.sqrt(P.diP * 98066.5 / 3e5) : 1),
-      (P.ecu !== 'racing' && P.facInj ? P.injFlow / P.facInj : 1) * (P.ecu === 'sub' ? 1 + P.scFuel / 100 : 1), C.ecuIgn(P), P.revLimit, C.revHyst(P), g.Vd / 298.15 * C.iatK(P), C.sparkEnergy(P, rpm, N), Sp, P.autoSpark ? -999 : P.spark,
-      (this.ve0 || 0) / C.iatK(P), C.IGN[P.ign].sc, cm[0], f(C.IGN[P.ign].dur < 0.5), f(film), f(ped < 1), f(this.thr < 3), f(this.crank), carb ? 2 : di ? 1 : 0, f(g.itb), f(mech), cm[1]]);
+    u.set([0, 0, f(P.combustion), f(this.key), P.vortex, f(g.nvI > 1), di ? P.diStart : P.injStart, P.injFlow / 60e6 * 745 * (di ? 0.45 * Math.sqrt(P.diP * 98066.5 / 3e5) : 1),
+      (P.ecu !== 'racing' && P.facInj ? P.injFlow / P.facInj : 1) * (P.ecu === 'sub' ? 1 + P.scFuel / 100 : 1), C.ecuIgn(P), P.revLimit, C.revHyst(P) * (P.ecu === 'racing' && P.fuel !== 'carb' ? -1 : 1), g.Vd / 298.15 * C.iatK(P, this.map / C.P0 * rpm / 1000), C.sparkEnergy(P, rpm, N), Sp, P.autoSpark ? -999 : P.spark,
+      (this.ve0 || 0) / C.iatK(P, this.map / C.P0 * rpm / 1000), C.IGN[P.ign].sc, cm[0], f(C.IGN[P.ign].dur < 0.5), f(film), f(ped < 1), f(this.thr < 3), f(this.crank), carb ? 2 : di ? 1 : 0, f(g.itb), f(mech), cm[1]]);
     for (let i = 0; i < N; i++) { u[28 + i] = g.cyl[i].off; u[44 + i] = g.tdc[i]; } return u.slice();
   }
   /** 火花が飛んでいる気筒。放電の長さは点火方式で決まる */
