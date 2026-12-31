@@ -9,7 +9,7 @@ English | [日本語](README.ja.md)
 
 EngineSim computes the gas flow, combustion and mechanics of a four-stroke engine and shows them in 3D. Tens of thousands of gas particles run on your GPU. They push the pistons, and that push turns the crankshaft.
 
-![A 1.6 L twin-cam four at 1/200 of real time](docs/images/engine.jpg)
+![A 1.6 L twin-cam four at 7,410 rpm, shown at 1/200 of real time](docs/images/engine.jpg)
 
 > This is a development version. The interface is in Japanese. To read it in English, open `index.html` in Chrome, right-click the page and choose **Translate to English**.
 
@@ -22,7 +22,7 @@ EngineSim computes the gas flow, combustion and mechanics of a four-stroke engin
 - **Covers many fuel and ignition systems.** Port injection, direct injection and carburettors. Points, CDI and direct ignition. Turbochargers with air or water intercoolers.
 - **Lets you change the air.** Air temperature (-20 to 45 °C), altitude (0 to 3,000 m), and ram air at up to 300 km/h. In cold air, part of the fuel stays liquid, and that is computed too.
 - **Has an ECU you can tune.** Fuel, ignition and target mixture maps, with O2, exhaust temperature and knock sensors. It can also tune its own maps while running.
-- **Measures the result.** Torque and power curves, cylinder pressure, boost, air/fuel ratio, and gauges for water, oil and boost.
+- **Measures the result.** Torque and power curves, cylinder pressure and exhaust temperature, a tachometer, and gauges for water and oil temperature, oil pressure, boost and air/fuel ratio. Peak power is also measured while free revving.
 - **Shows what goes wrong.** Knock, misfire, valve float, bent valves, a blown head gasket, stalling.
 - **Makes sound.** The exhaust and intake sounds come from the computed flow.
 - **Includes presets.** Typical road engines and competition builds. You can save your own and exchange them as files.
