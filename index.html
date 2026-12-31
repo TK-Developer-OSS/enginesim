@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>4ストロークエンジン シミュレータ</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header>
+  <h1>4ストロークエンジン シミュレータ</h1>
+  <label>プリセット <select id="preset"></select></label>
+  <span class="bar" id="presetBar"><button id="pSave" type="button">保存…</button><button id="pDel" type="button">削除</button><button id="pOut" type="button">ファイルに書き出す</button><button id="pIn" type="button">ファイルから読み込む</button><input id="pFile" type="file" accept=".json,application/json" hidden></span><span id="presetMsg" class="small" role="status"></span>
+  <label>単位 <select id="unit"><option value="old">kgf·m・PS</option><option value="si">N·m・kW</option></select></label>
+  <button id="theme" type="button">明暗切替</button>
+</header>
+<main>
+  <aside id="controls" aria-label="設定"></aside>
+  <div id="content">
+    <section class="card" id="stage">
+      <div class="bar">
+        <span class="seg2" role="group" aria-label="運転モード"><button type="button" data-mode="load">スロットル固定</button><button type="button" data-mode="racing">レーシング</button></span>
+        <button id="sound" type="button">音を出す</button>
+        <label id="volBox">音量 <input type="range" id="volume" min="0" max="100" step="1" value="80"> <output id="volOut" for="volume">80 %</output></label>
+        <button id="play" type="button">一時停止</button>
+        <label>粒の色 <select id="color"><option value="0">ガスの種類</option><option value="1">温度</option><option value="2">速さ</option></select></label>
+        <label>粒の大きさ <select id="grow"><option value="1.1">小</option><option value="1.7" selected>中</option><option value="2.4">大</option></select></label>
+        <label>エンジンの身震い <select id="shake"><option value="1" selected>あり</option><option value="0">なし</option></select></label>
+        <label>粒の数 <select id="grains"><option value="30000">3万 (大粒・軽い)</option><option value="60000" selected>6万</option><option value="150000">15万</option><option value="350000">35万</option></select></label>
+      </div>
+      <div id="timeBox"><label for="speed">タイムスケール</label><output id="speedOut" for="speed">実速度</output>
+        <div><input type="range" id="speed" min="-3" max="0" step="0.05" value="0" list="speedTicks"><datalist id="speedTicks"><option value="-3"><option value="-2"><option value="-1"><option value="0"></datalist>
+          <div class="ticks" aria-hidden="true"><span>1/1000</span><span>1/100</span><span>1/10</span><span>実速度</span></div></div></div>
+      <div id="view3d"><canvas id="gl" aria-label="エンジンの3D表示"></canvas>
+        <div id="hud"><div id="tach"><b id="rpm">0</b><span>rpm</span></div><div id="hudT"></div><div id="hudSlow"></div></div><div id="strokes" aria-hidden="true"></div>
+        <div id="cams"><button type="button" data-cam="engine">エンジン</button><button type="button" data-cam="valve">動弁</button><button type="button" data-cam="cyl">燃焼室</button><button type="button" data-cam="intake">吸気・噴射</button><button type="button" data-cam="ex">エキマニ</button><button type="button" data-cam="all">排気系全体</button></div>
+        <div id="gauges" role="group" aria-label="水温、油温、油圧、ブースト、A/F のメーター"></div>
+        <div id="timeScale"><b></b><span></span><span></span></div>
+        <div id="pedalBox"><button id="pedal" type="button">アクセル<small>押している間 / スペースキー</small></button><button id="starter" type="button">スターター</button></div>
+        <div id="nogpu" hidden></div>
+      </div>
+      <div class="bar small"><span id="key"></span><span id="gasMsg" role="status"></span></div>
+      <div class="small">ドラッグで回転、右ドラッグか Shift+ドラッグで移動、ホイールで拡大。回転計は実際の回転数です。排気音はタイムスケールに合わせ、1気筒ごとの排気の瞬間に鳴ります。</div>
+    </section>
+    <section id="flow" aria-label="直近10秒の出力とブースト"></section>
+    <section id="ecuMap" class="card" aria-label="ECU マップ"></section>
+    <section id="tiles" aria-label="1サイクルの結果"></section>
+    <section class="card"><h2>燃料エネルギーの行き先 <small>直近の1サイクル</small></h2><div id="balance"></div></section>
+    <section id="charts"></section>
+    <section class="card">
+      <div class="bar"><h2>性能曲線 <small>現在の設定のまま、全開で 1000〜8000 rpm (それより回るエンジンはレブリミットまで) を計算</small></h2>
+        <button id="sweep" type="button" class="primary">計算する</button>
+        <span class="note">点火時期: ECU マップの値</span>
+        <span id="sweepMsg" role="status"></span></div>
+      <div id="sweepBig"></div>
+      <div id="sweepCharts" class="grid3"></div>
+    </section>
+    <section class="card">
+      <details id="tableBox"><summary>数値表</summary><div class="scroll" id="table"></div></details>
+      <div class="bar"><button id="csv" type="button">1サイクルの波形を CSV 保存</button><button id="csvSweep" type="button">性能曲線を CSV 保存</button></div>
+    </section>
+  </div>
+</main>
+<div id="tip" hidden></div>
+<script src="js/physics.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/layout.js"></script>
+<script src="js/gas.js"></script>
+<script src="js/drive.js"></script>
+<script src="js/scene.js"></script>
+<script src="js/worker.js"></script>
+<script src="js/maps.js"></script>
+<script src="js/ecumap.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
