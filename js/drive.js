@@ -40,14 +40,14 @@ class GrainDrive {
     if (this.runup) { this.tCrank += dt; if (!this.key || (!this.crank && this.w < 20)) this.runup = false; } // 吹け上がりきるまで (終わりは app.js が決める)
     if (this.crank) { if (w > 65 || this.tCrank > 4) this.crank = false; } // エンジンが自分で回り始めたらセルを切る。4秒でかからなければあきらめる
     if (this.gk && this.gk.some(x => x >= 1)) { const o = this.gkv = new Array(16).fill(0), p = 1.7 * 0.7 * this.core.GK_AREA; this.gk.forEach((x, i) => { if (x < 1 || i >= N) return; const j = g.gkTo(i), f = Math.min(0.9, p / (Math.PI * P.bore / 1e3 * Math.min(0.003, Math.max(2e-4, g.volume((this.th + g.cyl[i].off) % 720, i) / g.Ap)))); o[i] = (j < 0 ? 99 : j + 1) + f; if (j >= 0 && !o[j]) o[j] = i + 1 + f; }); } else this.gkv = null; // 抜けたガスケットのすき間 (1.7: 音速で吹き出す流れと、壁に当たる粒の数の比)
-    const o = this.flow({ dt, th: this._th }); o.t = this.time; o.gk = this.gkv; o.Tw = H[0]; o.hs = this.hSil; o.la = this.core.roadK(P, g.Vd * g.N).a; o.oxOn = +P.o2s && P.fuel !== 'carb' && this.sens && this.sens.T > this.core.O2_HOT ? P.ecu === 'racing' ? 2 : 1 : 0; o.oxM = Math.PI / 4 * (P.exD / 1e3) ** 2 * (P.exL / 1e3 + 0.05) * 101325 / (287 * Math.max(500, this.Tex)); /* 枝管にたまっているガス kg */ o.Tl = H[1]; o.lat = P.fuel === 'di' ? 231e3 : 108e3; /* 液のガソリンが蒸気になるまでに空気から奪う熱は、潜熱 350 kJ/kg (吸気管に噴くときは壁に付かない 65 %) と膨らむ仕事 23 kJ/kg。そのうち 142 kJ/kg は液の粒が冷たいことで奪うので、残りの分 */ const air = this.core.AIRBOX[P.air], md = this.c.slice(0, N).reduce((x, c) => x + (c.trap || 0), 0) * rpm / 120, src = { p: 101325 + this.core.ramP(P, this.w) - (g.abK ? g.abK[1] * md * md : 0), T: 298.15 + this.core.bayHeat(air[4], P.wind) }; // エアクリーナーの後ろの圧力と温度
+    const o = this.flow({ dt, th: this._th }); o.t = this.time; o.gk = this.gkv; o.Tw = H[0]; o.hs = this.hSil; o.la = this.core.roadK(P, g.Vd * g.N).a; o.oxOn = +P.o2s && P.fuel !== 'carb' && this.sens && this.sens.T > this.core.O2_HOT ? P.ecu === 'racing' ? 2 : 1 : 0; o.oxM = Math.PI / 4 * (P.exD / 1e3) ** 2 * (P.exL / 1e3 + 0.05) * 101325 / (287 * Math.max(500, this.Tex)); /* 枝管にたまっているガス kg */ o.Tl = H[1]; o.lat = P.fuel === 'di' ? 231e3 : 108e3; /* 液のガソリンが蒸気になるまでに空気から奪う熱は、潜熱 350 kJ/kg (吸気管に噴くときは壁に付かない 65 %) と膨らむ仕事 23 kJ/kg。そのうち 142 kJ/kg は液の粒が冷たいことで奪うので、残りの分 */ const [PA, TA] = this.core.setAir(P), air = this.core.AIRBOX[P.air], md = this.c.slice(0, N).reduce((x, c) => x + (c.trap || 0), 0) * rpm / 120, src = { p: PA + this.core.ramP(P, this.w) - (g.abK ? g.abK[1] * md * md : 0), T: TA + this.core.bayHeat(air[4], P.wind) }; // エアクリーナーの後ろの圧力と温度
     o.src = [src.p, src.T]; if (this.sd) { this.sd = false; const t = this.tb, b = t && t.bv; o.seed = { cm: [g.vvt, g.vvtE], tb: t && [t.w, t.md, b.m, b.U, b.p, b.T, t.wg, t.wgI, t.ang, 0, 0, 0, 0, 0, 0, 0, this.p34[0], this.p34[1], this.Tex], trap: this.c[0].trap }; }
     // 低回転 (始動や止まりかけ) では、ガソリンは気化しきらずに弁の裏へ付き、弁が開くと空気と一緒に入る。粒のガソリンは気体として広がるので、この間は弁の裏から出す
     const film = o.film = rpm < 700 && P.fuel !== 'di';
-    if (carb && !film && P.combustion && !g.itb) for (let k = 0; k < g.nP; k++) o.inj[k] = this.core.carbFuel(P, 0, 101325 - this.map, g.throttleOnly(k, this.thr, this.isc)); // キャブのスロー: スロットルの後ろの負圧で燃料が出る。メインは GPU で、通る粒の瞬間の流れから決まる (gas.js の ecu)
+    if (carb && !film && P.combustion && !g.itb) for (let k = 0; k < g.nP; k++) o.inj[k] = this.core.carbFuel(P, 0, PA - this.map, g.throttleOnly(k, this.thr, this.isc)); // キャブのスロー: スロットルの後ろの負圧で燃料が出る。メインは GPU で、通る粒の瞬間の流れから決まる (gas.js の ecu)
     for (let i = 0; i < N; i++) {
       const c = this.c[i], a = (this.th + g.cyl[i].off) % 720, b = a - dth, cross = x => fwd && b < x && a >= x;
-      if (carb && g.itb && P.combustion) o.inj[i] = film ? 0 : this.core.carbFuel(P, 0, 101325 - this.map, g.throttleOnly(i, this.thr, this.isc));
+      if (carb && g.itb && P.combustion) o.inj[i] = film ? 0 : this.core.carbFuel(P, 0, PA - this.map, g.throttleOnly(i, this.thr, this.isc));
       if (cross(540)) { const k = Math.min(1, c.kn || 0); c.kn = 0; this.knock += (k - this.knock) * 0.15; if (k > 0.02) c.ret = Math.min(20, (c.ret || 0) + 1.5); } // ノックを検知したら点火を遅らせる (点火時期が自動のとき)
     }
     o.ecu = this.ecuInputs(o, dt, dth, rpm, ped, Sp, film); if (this.startKg) { o.start = this.startKg; this.startKg = 0; }
@@ -79,8 +79,8 @@ class GrainDrive {
   ecuInputs(o, dt, dth, rpm, ped, Sp, film) {
     const g = this.geo, P = g.P, C = this.core, N = g.N, u = this.eu || (this.eu = new Float32Array(60)), carb = P.fuel === 'carb', di = P.fuel === 'di', mech = P.ign.startsWith('points'), f = (x) => x ? 1 : 0, cm = C.carbMain(P);
     u.set([0, 0, f(P.combustion), f(this.key), 0, 0, di ? P.diStart : P.injStart, P.injFlow / 60e6 * 745 * (di ? 0.45 * Math.sqrt(P.diP * 98066.5 / 3e5) : 1),
-      (P.ecu !== 'racing' && P.facInj ? P.injFlow / P.facInj : 1) * (P.ecu === 'sub' ? 1 + P.scFuel / 100 : 1), C.ecuIgn(P), P.revLimit, C.revHyst(P), g.Vd / 298.15, C.sparkEnergy(P, rpm, N), Sp, P.autoSpark ? -999 : P.spark,
-      this.ve0 || 0, C.IGN[P.ign].sc, cm[0], f(C.IGN[P.ign].dur < 0.5), f(film), f(ped < 1), f(this.thr < 3), f(this.crank), carb ? 2 : di ? 1 : 0, f(g.itb), f(mech), cm[1]]);
+      (P.ecu !== 'racing' && P.facInj ? P.injFlow / P.facInj : 1) * (P.ecu === 'sub' ? 1 + P.scFuel / 100 : 1), C.ecuIgn(P), P.revLimit, C.revHyst(P), g.Vd / 298.15 * C.iatK(P), C.sparkEnergy(P, rpm, N), Sp, P.autoSpark ? -999 : P.spark,
+      (this.ve0 || 0) / C.iatK(P), C.IGN[P.ign].sc, cm[0], f(C.IGN[P.ign].dur < 0.5), f(film), f(ped < 1), f(this.thr < 3), f(this.crank), carb ? 2 : di ? 1 : 0, f(g.itb), f(mech), cm[1]]);
     for (let i = 0; i < N; i++) { u[28 + i] = g.cyl[i].off; u[44 + i] = g.tdc[i]; } return u.slice();
   }
   /** 火花が飛んでいる気筒。放電の長さは点火方式で決まる */
@@ -105,10 +105,11 @@ class GrainDrive {
   }
   /** 管壁の温度: 粒から受けた熱 − 送風とふく射で逃げる熱 (性能計算と同じ式。ヘッドの中のポートは冷却水で冷えるので除く)。鋼管 1.5 mm。本来は数分かかる変化を、熱容量を小さくして早める */
   heat(Q, Tgas, dt, regs, iX, fast) {
+    const TA = this.core.setAir(this.geo.P)[1];
     { const c = this.core, g = this.geo, cat = c.catGeom(g.P), m = this.c.slice(0, g.N).reduce((x, y) => x + (y.trap || 0), 0) * Math.abs(this.w) / (4 * Math.PI) * 1.07, D = 0.156 * Math.cbrt(g.P.silV / 9); this.hSil = c.silH(m, g.P.tailD / 1e3, D, 700);
-      if (cat && dt > 0) { const T = this.Tw[63], H = c.catH(T, cat.dh) * cat.ga * cat.L, C = Math.max(g.P.catV * 600 / (fast ? 3000 : 600), 2 * H * dt); /* 触媒の温度: 粒から受けた熱 + 燃え残りが燃える熱 − 外へ逃げる熱 */ this.Tw[63] = Math.min(1500, Math.max(300, T + (Q[63] + (c.CAT_Q * m * c.catConv(T) - 8 * Math.PI * cat.D * cat.L * (T - 298)) * dt) / C)); } }
+      if (cat && dt > 0) { const T = this.Tw[63], H = c.catH(T, cat.dh) * cat.ga * cat.L, C = Math.max(g.P.catV * 600 / (fast ? 3000 : 600), 2 * H * dt); /* 触媒の温度: 粒から受けた熱 + 燃え残りが燃える熱 − 外へ逃げる熱 */ this.Tw[63] = Math.min(1500, Math.max(TA, T + (Q[63] + (c.CAT_Q * m * c.catConv(T) - 8 * Math.PI * cat.D * cat.L * (T - TA)) * dt) / C)); } }
     if (Tgas > 200) this.Tex += (Tgas - this.Tex) * 0.02; if (!(dt > 0)) return; const C = 5850 / (fast ? 3000 : 600);
-    for (let r = iX; r < regs.length; r++) { const R = regs[r], D = R.lp ? 2 * (R.lp < 0 ? R.r1 : R.r0) : R.r0 + R.r1, A = Math.PI * D * (R.L - Math.abs(R.lp || 0)), T = this.Tw[r], out = this.core.skinQ(T, this.core.skinH(this.geo.P.wind, D)); this.Tw[r] = Math.min(1400, Math.max(300, T + Math.max(-40, Math.min(40, (Q[r] / A - out * dt) / C)))); }
+    for (let r = iX; r < regs.length; r++) { const R = regs[r], D = R.lp ? 2 * (R.lp < 0 ? R.r1 : R.r0) : R.r0 + R.r1, A = Math.PI * D * (R.L - Math.abs(R.lp || 0)), T = this.Tw[r], out = this.core.skinQ(T, this.core.skinH(this.geo.P.wind, D)); this.Tw[r] = Math.min(1400, Math.max(TA, T + Math.max(-40, Math.min(40, (Q[r] / A - out * dt) / C)))); }
   }
   /** 排気の同調: エキマニの長さと管内のガス温度 (音速) で決まる、反射波がちょうど戻る回転数と、今の回転数に合う温度 */
   tuning() { const P = this.geo.P, L = (P.exL + P.epL - 70) / 1e3 + 0.076, k = 0.0254 * 850 * (180 + P.evo), n = k / L * Math.sqrt(this.Tex / 950), rpm = this.w * 30 / Math.PI; return { rpm: n, Topt: 950 * (L * rpm / k) ** 2 }; }
