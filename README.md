@@ -55,10 +55,14 @@ node --test test/gas.test.js test/engine.test.js test/cards.test.js
 node --test test/params.test.js
 ```
 
-## Trademarks
+## Names and trademarks
 
-EngineSim is an independent project. It is not affiliated with, sponsored by or endorsed by Toyota, Nissan, MoTeC, the organisers of any racing series, or any other company named here.
+EngineSim is an independent project. It is not affiliated with, sponsored by or endorsed by any engine or vehicle maker, parts maker or racing organisation.
 
-Engine and vehicle names such as 4A-GE, 3S-GE, 1NZ-FE, SR20DET, AE86 and SW20, and race names such as JTCC, are used only to say which engine a preset refers to. No manufacturer's logos, drawings or data files are included. Company, product and series names are trademarks or registered trademarks of their respective owners.
+Preset names such as "T社 1-N-NA" (company T) are shortened labels, not product names. The presets are based on published figures and on estimates. No manufacturer's logos, drawings or data files are included. Any company, product and series names that appear are trademarks or registered trademarks of their respective owners.
+
+## License
+
+[MIT License](LICENSE).
 
 By TK-Developer-OSS. Coded with Claude Code.

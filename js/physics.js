@@ -431,7 +431,7 @@ function engineCoreFactory(opt) {
   /** ブロックの重さの目安 kg */
   const blockKg = P => BLOCK[P.block].rho * BLOCK[P.block].v * 0.0032 * ARR[P.arr].fire.length * PI / 4 * P.bore * P.bore * P.stroke * 1e-9 * 1e3;
   /** カムの駆動方式。k: カム軸から見たねじれの硬さ N·m/rad、z 減衰比、b 遊び (カム角 rad)、f 摩擦の増減 Pa (チェーンが基準)。いずれも一般的な大きさの目安 */
-  const FSP = 0.075e5; // 摩擦のうちピストンの速さに比例する分 [Pa/(m/s)]。Chen-Flynn の 0.09e5 は動弁の損失を含むので、動弁の計算で別に出る分 (1NZ-FE で 0.015e5 ほど) を除く
+  const FSP = 0.075e5; // 摩擦のうちピストンの速さに比例する分 [Pa/(m/s)]。Chen-Flynn の 0.09e5 は動弁の損失を含むので、動弁の計算で別に出る分 (T社 1-N-NA で 0.015e5 ほど) を除く
   const CAMDRIVE = { belt: { k: 1300, z: 0.08, b: 0, f: -800 }, chain: { k: 4500, z: 0.06, b: 0.0006, f: 0 }, shaft: { k: 9000, z: 0.04, b: 0.0015, f: 1500 }, gear: { k: 40000, z: 0.04, b: 0.0008, f: 2200 } };
   /** ポートの内壁の仕上げ: ks 等価砂粒粗さ mm (ムーディー線図の粗さの目安。鋳肌は鋳鉄管の 0.25 mm)、ev 壁に付いた燃料の蒸発の速さの倍率 (粗いほど表面積が大きく速い。目安) */
   const FINISH = { cast: { ks: 0.25, ev: 1.15 }, prod: { ks: 0.08, ev: 1 }, paper: { ks: 0.02, ev: 0.9 }, mirror: { ks: 0.0015, ev: 0.75 } };
@@ -451,7 +451,7 @@ function engineCoreFactory(opt) {
     // 燃料: efi = 各気筒の吸気管に噴射、carb = キャブレター。carbN: single 1個 / twin 2個で半分ずつ / each 気筒ごと。vent: ベンチュリー径 mm、mj, sj: メインとスローのジェット番手
     fuel: 'efi', carbN: 'each', vent: 32, mj: 130, sj: 50,
     ign: 'direct',                                         // 点火: points1 / points2 ポイント式 (接点1組 / 2組)、dist デスビ (トランジスタ式)、cdi、direct ダイレクトイグニッション
-    // ECU: normal 純正 / sub サブコン (純正の信号に割り込んで噴射量 scFuel % と点火時期 scIgn ° をずらす) / racing 全部を書き換えられる汎用 ECU (MoTeC など)。
+    // ECU: normal 純正 / sub サブコン (純正の信号に割り込んで噴射量 scFuel % と点火時期 scIgn ° をずらす) / racing 全部を書き換えられる汎用 ECU。
     // fac〜: 純正 ECU が前提にしている値 (0 = 今の値と同じ)。純正はインジェクターを替えられたことを知らない
     gasket: 'std',
     // 空気の量の測り方: map = 吸気圧センサー (圧力 × 吸い込む割合の表で見積もる)、maf = ホットワイヤー式エアフロ (通った空気を直接測る)。mafMax: エアフロが測れる上限 g/s。レーシングはエアフロを外して map で動かす。fuelMap: 燃料マップの番号 1 (純正)〜10 (フルチューン)
@@ -477,10 +477,10 @@ function engineCoreFactory(opt) {
     turbo: 0, turboD: 54, turbA: 6, boost: 0.6, icPos: 'front', icCool: 'air', icVol: 5, // ターボ: コンプレッサーの羽根の外径 mm、タービンのノズル面積 cm²、過給圧 kgf/cm²、インタークーラーの効率 %
     throttle: 100, autoSpark: true, spark: 20, octane: 95,
     mode: 'fixed', rpm: 3000, load: 1, rpm100: 0, portK: 1,                     // fixed: 回転数を保持 (性能曲線用) / load: 走行負荷とつり合う / racing: 無負荷
-    inertia: 0.16, fw: 'std', rings: 'std', idleRpm: 900, revLimit: 7500, // 回転部の慣性 kg·m² (フライホイールとクラッチを含む)、fw: その種類
+    inertia: 0.16, fw: 'std', rings: 'std', ramV: 300, idleRpm: 900, revLimit: 7500, // 回転部の慣性 kg·m² (フライホイールとクラッチを含む)、fw: その種類
     combustion: true, dx: 25,
   };
-  const HOT = new Set(['rpm100', 'o2s', 'egt', 'maps', 'afs', 'mafMax', 'fuelMap', 'learn', 'gasket', 'ecu', 'scFuel', 'scIgn', 'facRev', 'facInj', 'facLam', 'facBoost', 'throttle', 'autoSpark', 'spark', 'octane', 'mode', 'rpm', 'load', 'inertia', 'fw', 'rings', 'idleRpm', 'revLimit', 'combustion', 'lambda', 'injFlow', 'injStart',
+  const HOT = new Set(['rpm100', 'o2s', 'egt', 'maps', 'afs', 'mafMax', 'fuelMap', 'learn', 'gasket', 'ecu', 'scFuel', 'scIgn', 'facRev', 'facInj', 'facLam', 'facBoost', 'throttle', 'autoSpark', 'spark', 'octane', 'mode', 'rpm', 'load', 'inertia', 'fw', 'rings', 'ramV', 'idleRpm', 'revLimit', 'combustion', 'lambda', 'injFlow', 'injStart',
     'ivo', 'ivc', 'evo', 'evc', 'camAdv', 'camAdvE', 'vvt', 'vvtMax', 'vvtLow', 'ivLift', 'evLift', 'ivD', 'evD', 'camDrive', 'block', 'cool', 'wind', 'oil', 'oilC', 'latG', 'spring', 'springPre', 'valveMass', 'valveI', 'valveE', 'valveLen', 'valveHead', 'seat', 'portK', 'springType', 'turboD', 'turbA', 'boost', 'icPos', 'icCool', 'icVol', 'shutter', 'sync', 'vent', 'mj', 'sj', 'diStart', 'diP', 'ign']); // 計算を作り直さずに変えられる項目
   /** ECU が実際に作る混合気の λ。純正とサブコンは、開弁時間を純正インジェクターの流量で計算するので、流量を変えた分だけずれる。
       低回転の軽負荷では O2 センサーの補正が ±20 % まで直す (サブコンでずらした分も打ち消す)。全開では補正が働かない */
@@ -506,7 +506,7 @@ function engineCoreFactory(opt) {
   const governor = (r, l) => 8 + 20 * Math.min(1, Math.max(0, (r - 1000) / 2200)) + 12 * Math.min(1, Math.max(0, (0.8 - l) / 0.4)) * (r > 1300 ? 1 : 0);
   /** λ マップの初期値: 高負荷は出力を狙って濃く、巡航の範囲は理論空燃比 */
   const lamMap = lam => mapOf((r, l) => l >= 0.9 ? lam : lam < 1 && r > 1200 && r < 5500 ? 1 : l >= 0.8 ? lam : Math.max(lam, 0.95));
-  /** 燃料マップ 1〜10 の初めの中身。1 は純正。番号が大きいほど強いカム向けで、弁の重なりのために吸い込みにくい低中回転を減らし、高回転をわずかに増やす (4A-GE と 1NZ-FE に作用角の大きいカムを入れて測った、純正マップとのずれから決めた形) */
+  /** 燃料マップ 1〜10 の初めの中身。1 は純正。番号が大きいほど強いカム向けで、弁の重なりのために吸い込みにくい低中回転を減らし、高回転をわずかに増やす (T社 4-A-NA と T社 1-N-NA に作用角の大きいカムを入れて測った、純正マップとのずれから決めた形) */
   const FMAP = [[800, 0.55], [1500, 0.58], [2000, 0.65], [3000, 0.74], [4000, 0.76], [5000, 0.84], [6000, 0.96], [7000, 1.04], [8000, 1.03]];
   const fuelStage = (ve, n) => ve.map((v, i) => v * (1 + (mapLerp(FMAP, MAP_R[i % MAP_R.length]) - 1) * (n - 1) / 9));
   /** エアフロで空気を測っているか。レーシングとキャブは使わない。箱も筒もないファンネルには付けられない */
@@ -548,8 +548,8 @@ function engineCoreFactory(opt) {
   /* エアクリーナー (排気量 2 L のときの値。排気量に比例して大きくする): 箱の容積 L、吸い込み口の径 mm と長さ mm、空気 0.12 kg/s での圧力の低下 kPa、エンジンルームの熱で上がる吸気温度 K。
    * 箱の空気がばね、吸い込み口の空気がおもりになって共鳴する。数値は一般的な大きさの目安で、実測した製品の値ではない */
   const AIRBOX = { normal: [6, 55, 350, 2.0, 5], sport: [6, 65, 300, 1.1, 5], cone: [1.8, 85, 60, 0.7, 18], sponge: [0.9, 75, 40, 0.9, 18], funnel: [0, 0, 0, 0, 18], ram: [20, 110, 400, 0.25, 2] };
-  /** インダクションボックスの前向きの口が受ける、走行風の動圧 Pa。口と広がりで失わずに圧力へ戻る割合 0.8 は目安。200 km/h で約 1.5 kPa。風の速さは、いまの回転で直結ギヤのときの車速 (w: 角速度、Vt: 総排気量)。「送風」の値で頭打ちにする。始動のときは車が止まっているので 0 */
-  const ramP = (P, w, Vt) => P.air === 'ram' ? 0.8 * 0.5 * P0 / (RA * T0) * Math.min(P.wind / 3.6, roadK(P, Vt).r * Math.abs(w)) ** 2 : 0;
+  /** インダクションボックスの前向きの口が受ける、走行風の動圧 Pa。口と広がりで失わずに圧力へ戻る割合 0.8 は目安。300 km/h で約 3.3 kPa。風の速さは、直結ギヤのレブリミットで想定車速 (ramV) に達するとして、回転に比例させる。始動のときは車が止まっているので 0 */
+  const ramP = (P, w) => P.air === 'ram' ? 0.8 * 0.5 * P0 / (RA * T0) * (P.ramV / 3.6 * Math.min(1, Math.abs(w) / (P.revLimit * PI / 30))) ** 2 : 0;
   /** 箱の壁やフィルターを通して外へ漏れる、エンジン側の脈動の割合。樹脂の箱はおよそ -18 dB、むき出しのフィルターはほぼ素通し (目安) */
   const LEAK = { normal: 0.12, sport: 0.15, cone: 0.5, sponge: 0.6, funnel: 1, ram: 0.12 };
   const SYNC = [0, 0.4, 1.6], SYNC_AT = [0.8, -1, 0.5, -0.3, 1, -0.7, 0.2, -0.9, 0.6, -0.5, 0.9, -0.2, 0.4, -0.8, 0.1, -0.6]; // 同調のずれ: スロットル開度 % の幅と、気筒ごとの向き
@@ -734,7 +734,7 @@ function engineCoreFactory(opt) {
       this.B = m(P.bore); this.S = m(P.stroke); this.lr = m(P.rod); this.rc = this.S / 2; this.Ap = PI / 4 * this.B ** 2; this.Vd = this.Ap * this.S; this.Vc = this.Vd / (P.cr - 1);
       this.amb = new Volume(1, P0, T0, 0, 0); this.amb.fixed = true; this.pl = new Volume(P.plenum / 1e3, P0, T0, 0, 0);
       this.nP = P.arr === 'H16' || (P.fuel === 'carb' && P.carbN === 'twin' && N > 1 && !A.radial) ? 2 : 1; this.pls = [this.pl]; if (this.nP === 2) { this.pl = this.pls[0] = new Volume(P.plenum / 2e3, P0, T0, 0, 0); this.pls.push(new Volume(P.plenum / 2e3, P0, T0, 0, 0)); } this.filmP = [0, 0]; this.sig = [0, 0];
-      this.itb = P.thrType === 'itb'; this.open = this.itb && !P.tank && !P.turbo; this.fun = []; this.mp = P0; this.mdA = 0; const AB = AIRBOX[P.air], sz = this.Vd * N / 0.002, hot = new Volume(1, P0 + ramP(P, P.mode === 'fixed' ? P.rpm * PI / 30 : this.w || 0, this.Vd * N), T0 + bayHeat(AB[4], P.wind), 0, 0); hot.fixed = true; this.hot = hot;
+      this.itb = P.thrType === 'itb'; this.open = this.itb && !P.tank && !P.turbo; this.fun = []; this.mp = P0; this.mdA = 0; const AB = AIRBOX[P.air], sz = this.Vd * N / 0.002, hot = new Volume(1, P0 + ramP(P, P.mode === 'fixed' ? P.rpm * PI / 30 : this.w || 0), T0 + bayHeat(AB[4], P.wind), 0, 0); hot.fixed = true; this.hot = hot;
       this.ab = AB[0] ? new Volume(AB[0] * sz / 1e3, hot.p, hot.T, 0, 0) : hot; this.abK = AB[0] ? [PI / 4 * m(AB[1]) ** 2 * sz / m(AB[2]), AB[3] * 1e3 / (0.12 * sz) ** 2] : null; this.mouth = this.open ? this.ab : this.pl;
       this.pin = []; this.pex = []; this.sec = []; this.jun = [];
       for (let i = 0; i < N; i++) {
@@ -763,7 +763,7 @@ function engineCoreFactory(opt) {
       for (const p of [...this.pex, ...this.sec, this.main]) for (let i = 0; i < p.n; i++) {
         const h = p.hw[i] / t, D = p.D[i], ho = skinH(P.wind, D); if (h > 0) { let T = p.Tsk ? p.Tsk[i] : p.Twi[i]; const Tg = p.Twi[i] + p.qw[i] / (PI * D * p.hw[i]); let lo = AMB, hi = Math.max(Tg, AMB + 1); for (let k = 0; k < 24; k++) { const x = 0.5 * (lo + hi); if (h * (Tg - x) > skinQ(x, ho)) lo = x; else hi = x; } (p.Tsk || (p.Tsk = new Float64Array(p.Twi)))[i] = T += (lo - T) * 0.5; p.Twi[i] = T + (520 - T) * p.wP[i]; } p.hw[i] = p.qw[i] = 0; }
       for (const p of [...this.pin, ...this.fun]) { const run = this.pin.includes(p), m = finM(P.wind, P.inD / 1e3), L0 = run ? 0 : this.pin[0].L; for (let i = 0; i < p.n; i++) p.Twi[i] = AMB + (Tc - AMB) * Math.exp(-m * Math.max(0, L0 + p.L - (i + 0.5) * p.dx - P.ipL / 1e3)); }
-      const dT = bayHeat(AIRBOX[P.air][4], P.wind), ram = ramP(P, this.w, this.Vd * this.N); if (Math.abs(this.hot.T - T0 - dT) > 0.01 || Math.abs(this.hot.p - P0 - ram) > 10) { Object.assign(this.hot, new Volume(1, P0 + ram, T0 + dT, 0, 0)); this.hot.fixed = true; }
+      const dT = bayHeat(AIRBOX[P.air][4], P.wind), ram = ramP(P, this.w); if (Math.abs(this.hot.T - T0 - dT) > 0.01 || Math.abs(this.hot.p - P0 - ram) > 10) { Object.assign(this.hot, new Volume(1, P0 + ram, T0 + dT, 0, 0)); this.hot.fixed = true; }
     }
     /** 管の端のポートの部分に、仕上げの粗さと曲げの損失を入れる。right: 管の終わり側がバルブ (吸気) */
     port(p, right) {

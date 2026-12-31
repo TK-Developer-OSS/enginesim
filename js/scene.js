@@ -193,7 +193,7 @@ class Scene {
     // カム山: ロッカーの当たり面の方向 psi で、リフト曲線がそのまま輪郭になる
     const RB = this.RB = 17, psi = this.psi = Math.PI / 3; this.ratio = e.twin || e.sv ? 1 : P.head === 'OHV' ? 1.5 : 0.95; const v0 = [e.vvt, e.vvtE, e.lag]; e.vvt = e.vvtE = e.lag = 0;
     const lobe = (n, k, dir, rev) => { if (rev !== 'm' && G.banks.some(b => b.m < 0)) lobe1(n + 'm', k, dir, !rev); lobe1(n, k, dir, rev); }, lobe1 = (n, k, dir, rev) => g.extrude(n, t => { let th = 2 * (dir - t) * (rev ? -1 : 1) * 180 / Math.PI; th = ((th % 720) + 720) % 720; return RB + e.camLifts(th)[k] * 1e3 / this.ratio; }, 120);
-    if (e.twin) { const t = G.tilt; lobe('lobeI', 0, Math.atan2(-Math.cos(t), Math.sin(t)), P.head === 'HIMECA'); lobe('lobeE', 1, Math.atan2(-Math.cos(t), -Math.sin(t))); } // 直動式。ハイメカは吸気カムが歯車で逆に回る
+    if (e.twin) { const t = G.tilt; lobe('lobeI', 0, Math.atan2(-Math.cos(t), Math.sin(t)), P.head === 'HIMECA'); lobe('lobeE', 1, Math.atan2(-Math.cos(t), -Math.sin(t))); } // 直動式。狭角は吸気カムが歯車で逆に回る
     else if (e.sv) { lobe('lobeI', 0, Math.PI / 2); lobe('lobeE', 1, Math.PI / 2); } // サイドバルブ: カムの真上に弁
     else if (G.A.radial) { // 星形: クランクと逆向きに 1/(気筒数-1) の速さで回るカムリング。山は (気筒数-1)/2 個で、1つのリングが全気筒を受け持つ
       const n = G.N - 1; [0, 1].forEach(k => g.extrude('ring' + k, t => 62 + e.camLifts((((90 - t * 180 / Math.PI) * n) % 720 + 720) % 720)[k] * 1e3 / 1.5, 360)); }
@@ -366,7 +366,7 @@ class Scene {
     const P = e.P, rad = Math.PI / 180, cy = G.camY;
     // カム軸・ロッカー軸
     for (const c of G.cams || [G.cam]) cyl([c[0], c[1], G.zf + 14], [c[0], c[1], G.zr], 10, COL.cam); if (!e.twin && !G.push && !G.sv) for (const sd of [-1, 1]) cyl([sd * 33, cy + 33, G.zf - 6], [sd * 33, cy + 33, G.zr + 6], 7, COL.steel);
-    // スプロケットとチェーン (クランク:カム = 2:1)。ハイメカは排気カムだけを駆動し、吸気カムは歯車で回す
+    // スプロケットとチェーン (クランク:カム = 2:1)。狭角は排気カムだけを駆動し、吸気カムは歯車で回す
     const rs = 24, rl = 48, driven = !e.twin ? [[...G.cam, 0]] : P.head === 'HIMECA' ? [[...G.cams[1], -e.vvtE]] : [[...G.cams[1], -e.vvtE], [...G.cams[0], e.vvt]];
     const dv = P.camDrive; if (dv === 'shaft') { // 縦軸と傘歯車
       for (const c of driven) { const d = V3.norm([c[0], c[1], 0]), H = Math.hypot(c[0], c[1]), up = a => V3.add(V3.mul(d, a), [0, 0, zt + 6]), sp = M4.rotZ(0, [0, 0, 0]), bv = (p, ax, a, s, col) => { const x0 = Math.abs(ax[2]) > 0.9 ? [1, 0, 0] : [0, 0, 1], y0 = V3.cross(ax, x0), x = V3.add(V3.mul(x0, Math.cos(a)), V3.mul(y0, Math.sin(a))); put('bevel', M4.basis(V3.mul(x, s), ax, V3.mul(V3.cross(x, ax), s), p), col); };
