@@ -11,7 +11,7 @@ EngineSim computes the gas flow, combustion and mechanics of a four-stroke engin
 
 ![A 1.6 L twin-cam four at 1/200 of real time](docs/images/engine.jpg)
 
-> This is a development version. The interface is in Japanese for now.
+> This is a development version. The interface is in Japanese. To read it in English, open `index.html` in Chrome, right-click the page and choose **Translate to English**.
 
 ## What it does
 
@@ -20,6 +20,7 @@ EngineSim computes the gas flow, combustion and mechanics of a four-stroke engin
 - **Lets you change the parts.** Bore, stroke, compression ratio, cams, valves, springs, ports, throttles, air cleaner, exhaust manifold, catalyst, silencer, flywheel, piston rings, cooling and oil.
 - **Covers many layouts.** Inline 1, 3, 4 and 6, V6 to V12, flat 4 and 6, H16, and 7- or 9-cylinder radial. SOHC, DOHC (including 5 valves), OHV and side valve.
 - **Covers many fuel and ignition systems.** Port injection, direct injection and carburettors. Points, CDI and direct ignition. Turbochargers with air or water intercoolers.
+- **Lets you change the air.** Air temperature (-20 to 45 °C), altitude (0 to 3,000 m), and ram air at up to 300 km/h. In cold air, part of the fuel stays liquid, and that is computed too.
 - **Has an ECU you can tune.** Fuel, ignition and target mixture maps, with O2, exhaust temperature and knock sensors. It can also tune its own maps while running.
 - **Measures the result.** Torque and power curves, cylinder pressure, boost, air/fuel ratio, and gauges for water, oil and boost.
 - **Shows what goes wrong.** Knock, misfire, valve float, bent valves, a blown head gasket, stalling.
@@ -35,6 +36,7 @@ You need **Chrome or Edge** and a **GPU with WebGPU support**. There is nothing 
 3. Pick an engine from **プリセット** (Preset), and move **スロットル開度** (Throttle).
 
 - **タイムスケール** (Time scale) slows the engine down.
+- **外気温** (Air temperature) and **標高** (Altitude) change the intake air. The simulator opens at -10 °C and sea level, conditions that favour high power.
 - **レーシング** (Racing) is free revving without load. Hold the space bar to open the throttle.
 - Drag to rotate the view, Shift + drag to move it, and use the wheel to zoom.
 
@@ -45,6 +47,17 @@ You need **Chrome or Edge** and a **GPU with WebGPU support**. There is nothing 
 It is for learning and for fun. Do not use it to decide how to build or tune a real engine.
 
 Many dimensions in the presets are estimates, chosen to be plausible or to match published power figures. The competition presets do not reproduce any particular car. The models, assumptions and known differences are in [docs/model.md](docs/model.md) (Japanese).
+
+Examples of computed full-throttle power at sea level (1 PS = 0.986 hp). To compare with catalogue figures, set the air temperature to 25 °C.
+
+| Preset | Speed | 25 °C | -10 °C |
+|---|---|---|---|
+| T社 1-N-NA (1.5 L) | 6,000 rpm | 106 PS | 110 PS |
+| N社 SR-T (2.0 L turbo) | 6,000 rpm | 198 PS | 220 PS |
+| T社 4-A-NA 20V competition (1.6 L) | 10,500 rpm | 229 PS | 253 PS |
+| T社 3-S-NA touring car (2.0 L, ram air at 300 km/h) | 8,450 rpm | 278 PS | 302 PS |
+
+For the naturally aspirated competition presets, the gain in cold air is larger than the usual power correction formula gives (about 6 %).
 
 ## Tests
 

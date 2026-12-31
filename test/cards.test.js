@@ -194,3 +194,4 @@ test('#62 停止と再始動: 空転で筒内の混合気が掃き出され、�
 test('#63 レーシング ECU で現車合わせしたプリセットは、点火時期のマップも持つ', () => {
   const M = require('../js/maps.js'); for (const n of ['フルチューン', 'レース仕様', '20V 競技用', 'ツーリングカー']) { const k = Object.keys(M).find(x => x.includes(n)); assert.ok(k, n); assert.equal((M.ign[k] || []).length, core.MAP_N, n + ' の点火時期'); }
 });
+test('#74 ガソリンの蒸発: 暖かいとほぼ全部、寒いほど、圧力が高いほど液のまま残る。寒さの馬力の伸びは空気の濃さの伸びより小さい', () => { const f = (t, p = 101325) => core.vapFrac(t + 273.15, p); assert.ok(f(25) === 1 && f(-10) > 0.45 && f(-10) < 0.7 && f(-30) < 0.4 && f(10, 3e5) < f(10) && f(-10, 3e4) > f(-10)); const g = tamb => { const [, s] = run({ rpm: 5000, throttle: 100, tamb }); balanced(s); return s.torque; }, a = g(25), b = g(-10); assert.ok(b > 1.02 * a && b < 298.15 / 263.15 * a, `${a} ${b}`); });

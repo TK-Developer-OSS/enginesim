@@ -546,7 +546,9 @@ function engineCoreFactory(opt) {
     const rows = Math.max(...A.row) + 1; return { N, off: A.fire.map(f => (720 - f) % 720), beta: A.beta, row: A.row, rows, deck, mir: A.beta.map((b, i) => A.radial || !b ? 1 : (b > 0 ? 1 : -1) * (deck[i] ? -1 : 1)), banks: A.banks || 1, radial: !!A.radial, ng, gs, grp, tank: A.row.map((r, i) => P.arr === 'H16' ? deck[i] : r >= rows / 2 ? 1 : 0) };
   }
   const TRACES = ['p', 'V', 'T', 'Tu', 'Tb', 'xb', 'pi', 'pe', 'mi', 'me', 'li', 'le', 'ci', 'ce', 'rf', 'q', 'inj', 'Q', 'tq'];
-  const RHO_FUEL = 745, HFG = 350e3, FILM_X = 0.35, FILM_TAU = 0.10;
+  const RHO_FUEL = 745, HFG = 350e3, FILM_X = 0.35, FILM_TAU = 0.10, WET_TAU = 3e-3; // WET_TAU: 液滴のまま筒内へ入ったガソリンが蒸発する時定数 s (目安)
+  /** 空気に混ざったガソリンのうち、気体になれる割合。沸点 30〜180 ℃ の6成分の蒸気圧から求めた釣り合い (空燃比 13) を直線で近似した。寒いほど、圧力が高いほど、重い成分が液体のまま残る。圧力の分は、同じ割合になる1気圧での温度に直して扱う */
+  const vapFrac = (T, p) => Math.min(1, Math.max(0.04, 0.31 + 0.0145 * (1 / (1 / T + Math.log(p / P0) / 3905) - 243)));
   const mapLerp = (t, x) => { let i = 1; while (i < t.length - 1 && t[i][0] < x) i++; const [a, b] = [t[i - 1], t[i]], k = Math.min(1, Math.max(0, (x - a[0]) / (b[0] - a[0]))); return a[1] + (b[1] - a[1]) * k; };
   const SPARK_MAP = [[800, 6], [1500, 8], [2000, 12], [3000, 19], [4000, 23], [5000, 27], [6000, 32], [7000, 37], [8000, 41]];
 
@@ -590,7 +592,7 @@ function engineCoreFactory(opt) {
       this.vi = newValve(); this.ve = newValve(); this.bent = [0, 0]; this.gk = 0; // gk: ガスケットの傷み (1 で抜ける)。bent: 曲がった弁が閉じきらずに残る隙間 m (吸気、排気)
       this.K = 0; this.k = 1e-4; this.flame = null; this.knockI = 0; this.Tu = this.Tb = 350; this.xb = 0; this.rf = 0;
       this.ref = { p: PA, V: this.g.V, T: 350 }; this.pmaxPrev = 40e5; this.torque = 0;
-      this.film = 0; this.liq = 0; this.sig = 0; this.injLeft = 0; this.injOn = false; this.airLast = 0; this.pplLast = PA; this.knockRet = 0;
+      this.film = 0; this.liq = 0; this.wet = this.wetS = 0; /* 筒内に残る、まだ蒸発していない液滴 kg と、吸気に混ざる燃料のうち液滴の割合 */ this.sig = 0; this.injLeft = 0; this.injOn = false; this.airLast = 0; this.pplLast = PA; this.knockRet = 0;
       this.lastDeg = Math.floor(this.th); this.stats = null; this.last = null; this.trace = this.newTrace(); this.reset();
     }
     newTrace() { const o = {}; for (const k of TRACES) o[k] = new Float32Array(720).fill(NaN); return o; }
@@ -629,7 +631,8 @@ function engineCoreFactory(opt) {
       const pipe = this.pin, carb = P.fuel === 'carb', c = carb ? Math.min(1, pipe.n - 1) : Math.max(0, pipe.n - 1 - Math.round(0.06 / pipe.dx)), flow = P.injFlow / 60e6 * RHO_FUEL;
       let dm = 0; if (!carb) { dm = Math.min(this.injLeft, flow * dt); this.injLeft -= dm; } else if (e.itb && P.combustion) { const v = Math.max(0, PA - pipe.p[0]); this.sig += ((this.bcU.md < 0 ? -this.bcU.md : 0.3 * this.bcU.md) - this.sig) * Math.min(1, dt / 0.003); dm = carbFuel(P, this.sig, v, e.throttleOnly(this.i, e.thr, e.isc)) * dt; } this.injOn = dm > 0; if (dm > 0) this.acc.tInj += dt;
       const ev = this.film * dt / FILM_TAU * FINISH[P.ipF].ev, eV = AF * TA + 0.5 * BF * TA * TA; this.film += dm * FILM_X - ev;
-      const air = dm * (1 - FILM_X), m = (air + ev) / pipe.dx, E = air * (eV - HFG) + ev * eV; // 空中で蒸発した分は吸気を冷やす
+      const air = dm * (1 - FILM_X), m = (air + ev) / pipe.dx, xv = dm > 0 ? vapFrac(pipe.T[c], pipe.p[c]) : 1, E = air * (eV - HFG * xv) + ev * eV; // 空中で蒸発した分は吸気を冷やす。寒くて蒸発しきれない分は、液滴のまま筒内へ入る
+      if (carb && !e.itb) this.wetS = e.plOf(this.i).wet || 0; else if (air + ev > 0) this.wetS += (air * (1 - xv) / (air + ev) - this.wetS) * Math.min(1, (air + ev) / (0.08 * e.Vd)); // 1サイクルの燃料 (行程容積 1 m³ あたり約 0.08 kg) でならす
       pipe.U0[c] += m; pipe.U4[c] += m; pipe.U2[c] += E / pipe.dx;
       e.acc.mNet += dm; e.acc.eNet += E;
     }
@@ -637,6 +640,9 @@ function engineCoreFactory(opt) {
     advance(dt) {
       const e = this.e, P = e.P, g = this.g, acc = this.acc, wd = e.w * 180 / PI, { bcI, bcE, li, le } = this, p1 = g.p;
       for (const b of [bcI, bcE]) { g.m += b.md * dt; g.mb += b.mb * dt; g.mf += b.mf * dt; g.U += b.H * dt; }
+      if (P.fuel !== 'di') { // 液滴のまま入ったガソリンは、筒内で温まるにつれて蒸発し、そのぶん熱を奪う
+        this.wet = Math.max(0, this.wet + bcI.mf * dt * (bcI.md > 0 ? this.wetS : Math.min(1, this.wet / Math.max(g.mf, 1e-9)))); if (this.th >= 180 && this.th < 360) this.wet = 0; // 燃え残りは排気と一緒に出る
+        if (this.wet > 1e-10) { const d = Math.max(0, this.wet - (1 - vapFrac(g.T, g.p)) * g.mf) * Math.min(0.5, dt / WET_TAU); this.wet -= d; g.U -= d * HFG; e.acc.eNet -= d * HFG; } }
       // 乱流: 吸気噴流 → 平均流 K → 乱流 k → 散逸
       const AH = 2 * (e.Ap + (e.sv ? e.sv.A * 1e-6 : 0)), h = g.V / e.Ap, B = e.B, // AH: ピストンと燃焼室の表面積。サイドバルブは張り出しの分だけ広く、熱が逃げやすい
         Lt = Math.min(h, B / 2), min = Math.max(bcI.md, 0) + Math.max(bcE.md, 0), up = Math.sqrt(2 * this.k / 3);
@@ -934,7 +940,7 @@ function engineCoreFactory(opt) {
       let mT = 0; if (!this.open) this.pls.forEach((pl, k) => {
         const q = transfer(src, pl, this.itb ? 0.9 * PI / 4 * 0.07 ** 2 : this.throttleArea(k), dt); mT += q; if (!tb && !this.abK) { acc.mNet += q * dt; acc.eNet += q * (q > 0 ? hot.h : pl.h) * dt; }
         if (P.fuel === 'carb' && !this.itb && P.combustion) { // キャブがタンク (集合したマニホールド) へ燃料を出す。一部は壁を濡らし、遅れて蒸発する
-          this.sig[k] += ((q > 0 ? q : -0.3 * q) - this.sig[k]) * Math.min(1, dt / 0.003); const dm = carbFuel(P, this.sig[k], PA - pl.p, this.throttleOnly(k, this.thr, this.isc)) * dt, ev = this.filmP[k] * dt / FILM_TAU, eV = AF * TA + 0.5 * BF * TA * TA, a = dm * (1 - FILM_X), E = a * (eV - HFG) + ev * eV; this.filmP[k] += dm * FILM_X - ev; pl.m += a + ev; pl.mf += a + ev; pl.U += E; acc.mNet += dm; acc.eNet += E; }
+          this.sig[k] += ((q > 0 ? q : -0.3 * q) - this.sig[k]) * Math.min(1, dt / 0.003); const dm = carbFuel(P, this.sig[k], PA - pl.p, this.throttleOnly(k, this.thr, this.isc)) * dt, ev = this.filmP[k] * dt / FILM_TAU, eV = AF * TA + 0.5 * BF * TA * TA, a = dm * (1 - FILM_X), xv = vapFrac(pl.T, pl.p), E = a * (eV - HFG * xv) + ev * eV; if (a + ev > 0) pl.wet = (pl.wet || 0) + (a * (1 - xv) / (a + ev) - (pl.wet || 0)) * Math.min(1, dt / 0.02); this.filmP[k] += dm * FILM_X - ev; pl.m += a + ev; pl.mf += a + ev; pl.U += E; acc.mNet += dm; acc.eNet += E; }
       }); let mI = mT;
       if (tb) { // 排気 → タービン (と逃がし弁) → フロントパイプ。取り出した仕事でコンプレッサーを回す
         const c = this.col, d = this.dp, wk = tb.work(c.p, c.T, c.g, c.cp, d.p), q = transfer(c, d, tb.areaT, dt), Wt = q > 0 ? q * wk * dt : 0; d.U -= Wt; acc.eNet -= Wt; transfer(c, d, tb.areaW, dt); this.p3 = (this.p3 || PA) + (c.p - (this.p3 || PA)) * Math.min(1, dt / 0.03);
@@ -1012,6 +1018,6 @@ function engineCoreFactory(opt) {
     const ve = MAP_L.map(l => at(l, 've')), top = pts[pts.length - 1], j = MAP_L.findIndex(l => l > top.l) - 1; if (j >= 0 && !P.turbo) { const f = (top.l - MAP_L[j]) / (MAP_L[j + 1] - MAP_L[j]); if (f > 0.25) ve.fill(Math.min(2, Math.max(0.1, ve[j] + (top.ve - ve[j]) / f)), j + 1); }
     return { ve, ign: tune ? MAP_L.map(l => at(l, 'ign')) : null };
   }
-  return { setAir, airP, iatK, Engine, intercooler, icEta, roadK, roadLoad, clutch, exLam, o2Volt, o2Step, O2_HOT, O2_TAU, catGeom, catConv, catH, silH, CAT_Q, viscosity, EXBEND, skinH, skinQ, bayHeat, finM, vvtMap, MAP_R, MAP_L, MAP_N, mapCells, mapAt, ignMap, lamMap, fuelStage, usesMaf, o2Loop, calibrate, GASKET, GK_AREA, gasketLim, ecuLambda, ecuTunes, ecuIgn, revHyst, boostCut, BLOCK, Heat, oilPress, extraFriction, frictionK, shake, blockKg, FSP, CAMDRIVE, VALVE_HEAD, SEAT, ARR, svGeom, svMaxCR, UNEVEN, KNUCKLE, arrange, roughF, bendK, FINISH, valveTrain, newValve, valveStep, springMass, VN, IGN, sparkEnergy, sparkOK, AIRBOX, ramP, carbFuel, carbMain, Turbo, Pipe, Volume, boundary, joint, newBC, orificeFlux, flameGeometry, laminarSpeed, mixR, mixA, mixB, T0, tempFromE, DEFAULTS, HOT, P0, T0, LHV, AFR };
+  return { setAir, airP, iatK, Engine, intercooler, icEta, roadK, roadLoad, clutch, exLam, o2Volt, o2Step, O2_HOT, O2_TAU, catGeom, catConv, catH, silH, CAT_Q, viscosity, EXBEND, skinH, skinQ, bayHeat, finM, vvtMap, MAP_R, MAP_L, MAP_N, mapCells, mapAt, ignMap, lamMap, fuelStage, usesMaf, o2Loop, calibrate, GASKET, GK_AREA, gasketLim, ecuLambda, ecuTunes, ecuIgn, revHyst, boostCut, BLOCK, Heat, oilPress, extraFriction, frictionK, shake, blockKg, FSP, CAMDRIVE, VALVE_HEAD, SEAT, ARR, svGeom, svMaxCR, UNEVEN, KNUCKLE, arrange, roughF, bendK, FINISH, valveTrain, newValve, valveStep, springMass, VN, IGN, sparkEnergy, sparkOK, AIRBOX, vapFrac, ramP, carbFuel, carbMain, Turbo, Pipe, Volume, boundary, joint, newBC, orificeFlux, flameGeometry, laminarSpeed, mixR, mixA, mixB, T0, tempFromE, DEFAULTS, HOT, P0, T0, LHV, AFR };
 }
 if (typeof module !== 'undefined') { module.exports = engineCoreFactory(); module.exports.factory = engineCoreFactory; }
